@@ -295,11 +295,14 @@ function goalsOnAccount(id){return S.goals.filter(g=>!g.auto&&g.acc===id).reduce
 // ================= monthly summary (ДДС и P&L) =================
 const FIN_LABEL={loanIn:'Получен кредит',lendOut:'Дал в долг',lendBack:'Вернули мне долг',borrowIn:'Взял в долг',borrowBack:'Вернул долг'};
 // summary('2026-10') — за месяц; summary('2026-10-01','2026-12-15') — за любой период
+// OPF — операции, отобранные фильтром раздела; пока фильтр не задан, считаются все
+let OPF=null;
+const opsNow=()=>OPF||S.ops;
 function summary(m,to){
   const inR=to?(d=>d>=m&&d<=to):(d=>ym(d)===m);
   const r={fxDiff:0,inc:{},exp:{},expSub:{},incSub:{},expCash:{},finIn:{},finOut:{},income:0,expense:0,expenseCash:0,loanPay:0,interest:0,body:0,cardPay:0,toDep:0,labels:{}};
   const addTo=(obj,key,v)=>obj[key]=(obj[key]||0)+v;
-  for(const o of S.ops){
+  for(const o of opsNow()){
     if(!inR(o.date)) continue;
     const a=acc(o.acc); const f=rate(a?.cur||'KZT');
     if(o.type==='income'){const v=o.amount*f;r.income+=v;addTo(r.inc,mainOf(o.cat),v);if(subOf(o.cat))addTo(r.incSub,o.cat,v)}
@@ -557,13 +560,16 @@ function recPaid(r,due){ // due — дата платежа или месяц YY
 const recLabel=r=>{const f=freqOf(r);if(f==='week')return 'каждый '+WDAYS[(r.wday||1)-1].toLowerCase();if(f==='month')return 'каждый месяц '+r.day+'-го';const mn=MONTHS_G[(r.month||1)-1];return (f==='year'?'раз в год ':'раз в квартал с ')+r.day+' '+mn};
 // Автозапись: всё, что с флагом «авто» и наступило с прошлого запуска, записывается само
 // autoRange: всё, что с флагом «авто» и наступило после from по to включительно. dry — только посчитать
+// Автозапись не считается правкой пользователя: иначе устройство со старыми данными, записав автоплатёж при запуске,
+// выглядело бы «новее» облака и затёрло его. S.autoNew — есть автозаписи, которые ещё не отправлены в облако
+function addAuto(o){S.ops.push({id:uid(),date:TODAY_ISO,time:nowHM(),...o});S.autoNew=1;save(true)}
 function autoRange(from,to,dry){
   const done=[], start=addDays(from,1);
-  for(const r of S.recurring) if(r.auto) for(const d of recDues(r,start,to)) if(!recPaid(r,d)){if(!dry)addOp({type:r.type,amount:r.amount,cat:r.cat,acc:r.acc,date:d,time:r.time||'09:00',note:r.name,rec:r.id});done.push({name:r.name,date:d,amount:r.amount,type:r.type,cur:acc(r.acc)?.cur})}
+  for(const r of S.recurring) if(r.auto) for(const d of recDues(r,start,to)) if(!recPaid(r,d)){if(!dry)addAuto({type:r.type,amount:r.amount,cat:r.cat,acc:r.acc,date:d,time:r.time||'09:00',note:r.name,rec:r.id});done.push({name:r.name,date:d,amount:r.amount,type:r.type,cur:acc(r.acc)?.cur})}
   // Капитализация депозитов: в последний день месяца проценты зачисляются на депозит
   for(let d=pdate(start);iso(d)<=to;d.setDate(d.getDate()+1)){
     const nx=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1); if(nx.getDate()!==1) continue;
-    for(const a of liveAccs(x=>x.kind==='deposit'&&x.rate&&x.capitalize!==false)){const int=depInterest(a,iso(d));if(int>0){if(!dry)addOp({type:'income',cat:'Проценты по депозиту',amount:int,acc:a.id,date:iso(d),time:'23:59',note:'Капитализация '+a.name,auto:true});done.push({name:'проценты «'+a.name+'»',date:iso(d),amount:int,type:'income',cur:a.cur})}}
+    for(const a of liveAccs(x=>x.kind==='deposit'&&x.rate&&x.capitalize!==false)){const int=depInterest(a,iso(d));if(int>0){if(!dry)addAuto({type:'income',cat:'Проценты по депозиту',amount:int,acc:a.id,date:iso(d),time:'23:59',note:'Капитализация '+a.name,auto:true});done.push({name:'проценты «'+a.name+'»',date:iso(d),amount:int,type:'income',cur:a.cur})}}
   }
   return done;
 }

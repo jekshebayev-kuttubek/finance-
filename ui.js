@@ -2,7 +2,7 @@
 const CAT_COL={'Продукты':'#43A047','Кафе':'#FB8C00','Транспорт':'#1E88E5','Аренда':'#6D4C41','Связь':'#00ACC1','Спорт':'#E53935','Развлечения':'#8E24AA','Одежда':'#D81B60','Здоровье':'#26A69A','Бытовое':'#7CB342','Подарки':'#F4511E','Подписки':'#5E35B1','Отдых':'#039BE5','Другое':'#78909C','Зарплата':'#2E7D32','Подработка':'#558B2F','Бизнес':'#00897B','Подарок':'#F4511E','Кэшбэк':'#0097A7'};
 const PALETTE=['#3949AB','#00897B','#C0CA33','#6D4C41','#D81B60','#5E35B1','#039BE5','#F4511E'];
 const catColor=c0=>{const c=mainOf(c0);return CAT_COL[c]||PALETTE[[...String(c)].reduce((s,ch)=>s+ch.charCodeAt(0),0)%PALETTE.length]};
-const catIcon=(c,sm)=>`<div class="cic${sm?' sm':''}" style="background:${catColor(c)}">${esc(String(subOf(c)||c||'?').slice(0,1))}</div>`;
+const catIcon=(c,sm,type)=>`<div class="cic${sm?' sm':''}" style="background:var(--${type?(type==='income'?'inc':'exp'):isIncCat(c)?'inc':'exp'})">${catGlyph(c)}</div>`;
 const catName=c=>subOf(c)?`${esc(mainOf(c))} <span class="muted">›</span> ${esc(subOf(c))}`:esc(c);
 const roundIcon=(txt,col,sm)=>`<div class="cic${sm?' sm':''}" style="background:${col}">${txt}</div>`;
 // Калькулятор в поле суммы: 1500+2300, 12000/3, 2*4500
@@ -41,69 +41,45 @@ const PAGES=[['main','Главная','home'],['accounts','Счета','wallet']
 const TITLES={plan:'План и прогноз',main:'Мои финансы',accounts:'Счета',budget:'Бюджет',cats:'Категории',calendar:'Календарь',debts:'Кредиты и долги',goals:'Цели и депозиты',reports:'Отчёты',settings:'Настройки'};
 
 // ---------- shell ----------
-function renderBar(){
-  let tabs='';
-  if(R.page==='main') tabs=`<div class="tabsbar" role="tablist">${[['dash','Обзор'],['ops','Операции'],['rem','Напоминания']].map(([k,n])=>`<button role="tab" data-act="tab" data-arg="${k}" aria-selected="${R.tab===k}">${n}</button>`).join('')}</div>`;
-  if(R.page==='debts') tabs=`<div class="tabsbar" role="tablist">${[['loans','Кредиты'],['cards','Кредитки'],['owe','Я должен'],['owed','Мне должны']].map(([k,n])=>`<button role="tab" data-act="debts" data-arg="${k}" aria-selected="${R.debts===k}">${n}</button>`).join('')}</div>`;
-  if(R.page==='reports'){
-    tabs=`<div class="tabsbar" role="tablist">${[['sum','Итоги'],['trend','Динамика'],['dds','ДДС'],['pl','Прибыль/убыток'],['nw','Капитал']].map(([k,n])=>`<button role="tab" data-act="rep" data-arg="${k}" aria-selected="${R.rep===k}">${n}</button>`).join('')}</div>`;
-    if(R.rep!=='nw'&&R.rep!=='trend'){const P=R.rp,first=S.ops.reduce((m,o)=>o.date<m?o.date:m,TODAY_ISO);
-      tabs+=`<div class="monthbar pbar"><button class="ib" data-act="repM" data-arg="-1" aria-label="Предыдущий период" ${P.to<first?'disabled':''}>${ic('left')}</button><button class="plbl" data-act="repPick">${ic('cal').replace('<svg','<svg width="16" height="16" style="vertical-align:-3px"')} ${esc(rangeLabel(P.from,P.to))}</button><button class="ib" data-act="repM" data-arg="1" aria-label="Следующий период" ${P.to>=TODAY_ISO?'disabled':''}>${ic('right')}</button></div>`;}
-  }
-  if(R.page==='plan') tabs=planTabs();
-  if(R.page==='cats') tabs=catsTabs();
-  if(R.page==='calendar') tabs=`<div class="monthbar"><button class="ib" data-act="calM" data-arg="-1" aria-label="Предыдущий месяц">${ic('left')}</button><b>${mName(R.calM)}</b><button class="ib" data-act="calM" data-arg="1" aria-label="Следующий месяц" ${R.calM>=curM?'disabled':''}>${ic('right')}</button></div>`;
-  $('#barWrap').innerHTML=`<div class="appbar"><button class="ib" data-act="drawer" aria-label="Меню">${ic('menu',2.1)}</button><h1>${TITLES[R.page]}</h1>
-    <button class="ib" data-act="search" aria-label="Поиск">${ic('search',2.1)}</button>${R.page!=='settings'?`<button class="ib" data-act="go" data-arg="settings" aria-label="Настройки">${ic('gear',2)}</button>`:''}</div>${tabs}`;
-}
 function render(){
   renderBar();
-  const fn={plan:()=>planPage(),main:()=>({dash,ops:opsPage,rem:remPage})[R.tab](),accounts:accountsPage,budget:budgetPage,cats:()=>catsPage(),calendar:calendarPage,debts:debtsPage,goals:goalsPage,reports:reportsPage,settings:settingsPage}[R.page];
+  const fn={plan:()=>planPage(),main:()=>({dash,ops:opsPage,rem:remPage,bal:balPage,bud:budPage,pl:plPage,pay:payPage,lab:labPage})[R.tab](),accounts:accountsPage,budget:budgetPage,cats:()=>catsPage(),calendar:calendarPage,debts:debtsPage,goals:goalsPage,reports:reportsPage,settings:settingsPage}[R.page];
   $('#view').innerHTML=fn();
   $('#fab').hidden=R.page==='settings';
   const c=fabCtx(); const fl=c?c.label():''; $('#fab').className='fab'+(fl?' ext':''); $('#fab').setAttribute('aria-label',fl||'Добавить операцию');
   $('#fab').innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>${fl?`<span>${fl}</span>`:''}`;
 }
-function openDrawer(){
-  const nw=netWorth();
-  $('#drawerLayer').innerHTML=`<div class="scrim" data-act="closeDrawer"></div><aside class="drawer" aria-label="Меню"><div class="dh"><b>Мои финансы</b><span>Деньги сейчас</span><strong>${money(cashTotal())}</strong></div>
-  <nav>${PAGES.map(([k,n,i])=>`<button data-act="go" data-arg="${k}" ${R.page===k?'aria-current="page"':''}>${ic(i)}${n}</button>`).join('')}<hr><button data-act="xlsx">${ic('down')}Экспорт в Excel</button><button data-act="go" data-arg="settings" ${R.page==='settings'?'aria-current="page"':''}>${ic('gear')}Настройки</button></nav></aside>`;
-}
 function go(page){R.page=page;$('#drawerLayer').innerHTML='';render();window.scrollTo(0,0)}
 function sheet(html,label){$('#sheetLayer').innerHTML=`<div class="scrim" style="z-index:60" data-act="closeSheet"></div><div class="sheet" role="dialog" aria-label="${label}"><div class="in"><div class="grab"></div>${html}</div></div>`}
 const closeSheet=()=>{$('#sheetLayer').innerHTML=''};
 let LAST_DEL=null, LAST_ADD=null, AGAIN=false;
-function toast(m,btn,act){document.querySelectorAll('.toast').forEach(t=>t.remove());const t=document.createElement('div');t.className='toast';t.innerHTML=esc(m)+(btn?` <button class="tbtn" style="color:#90CAF9;padding:0 0 0 12px" data-act="${act}">${btn}</button>`:'');document.body.appendChild(t);setTimeout(()=>t.remove(),btn?5000:2600)}
+function toast(m,btn,act){document.querySelectorAll('.toast').forEach(t=>t.remove());const t=document.createElement('div');t.className='toast';t.innerHTML=esc(m)+(btn?` <button class="tbtn" style="color:var(--primary);padding:0 0 0 12px" data-act="${act}">${btn}</button>`:'');document.body.appendChild(t);setTimeout(()=>t.remove(),btn?5000:2600)}
 const card=(title,sub,body,foot)=>`<section class="card"><div class="card-h"><h2>${title}</h2>${sub?`<span>${sub}</span>`:''}</div><div class="card-b">${body}</div>${foot?`<div class="card-f">${foot}</div>`:''}</section>`;
 const listCard=(title,sub,rows,foot)=>`<section class="card">${title?`<div class="card-h"><h2>${title}</h2>${sub?`<span>${sub}</span>`:''}</div>`:''}<div class="list">${rows}</div>${foot?`<div class="card-f">${foot}</div>`:''}</section>`;
 const more=(label,act,arg='')=>`<button class="tbtn" data-act="${act}" data-arg="${arg}">${label}</button>`;
 
 // ---------- rows ----------
-function txRow(o){
-  const a=acc(o.acc), cur=a?.cur||'KZT';
-  const tags=(o.labels||[]).map(l=>`<i class="lab">${esc(l)}</i>`).join('')+(o.cleared?'<i class="chk" title="Сверено">✓</i>':'');
-  let icon,title,sub,amt,cls='';
-  if(o.type==='income'){icon=catIcon(o.cat);title=o.note||o.cat.replace(SEP,' · ');sub=(o.note?o.cat+' · ':'')+a?.name;amt=sgn(o.amount,cur);cls='inc'}
-  if(o.type==='expense'){const ps=parts(o);icon=ps.length>1?roundIcon('÷','#546E7A'):catIcon(o.cat);title=o.note||(ps.length>1?'Разделённый чек':o.cat);sub=(ps.length>1?ps.map(p=>p.cat).join(', '):(o.note?o.cat:''))+(ps.length>1||o.note?' · ':'')+a?.name;amt=sgn(-o.amount,cur);cls='exp'}
-  if(o.type==='transfer'){icon=roundIcon(ic('swap',2.2).replace('<svg','<svg width="20" height="20"'),'#1E88E5');title=o.note||'Перевод';sub=a?.name+' → '+(acc(o.to)?.name||'')+(o.fee?' · комиссия '+money(o.fee,cur):'');amt=money(o.amount,cur)}
-  if(o.type==='loan'){const l=S.loans.find(x=>x.id===o.loan);icon=roundIcon('%','#F57C00');title=(l?l.name:'Платёж по кредиту')+(o.early?' · досрочно':'');sub=`тело ${k(o.amount-(o.interest||0))} · проценты ${k(o.interest||0)} · ${a?.name}`;amt=sgn(-o.amount,cur);cls='exp'}
-  if(o.type==='loanIn'){icon=roundIcon('%','#F57C00');title='Получен кредит';sub=(o.note||'')+' · '+a?.name;amt=sgn(o.amount,cur);cls='inc'}
-  if(o.type==='debt'){const d=S.debts.find(x=>x.id===o.debt);const out=o.kind==='out';icon=roundIcon(esc((d?.person||'?')[0]),out?'#E53935':'#2E9D4E');title=(o.note||'Долг')+': '+(d?.person||'');sub=a?.name+(o.debtAmount&&d&&d.cur!==cur?' · '+money(o.debtAmount,d.cur):'');amt=sgn(out?-o.amount:o.amount,cur);cls=out?'exp':'inc'}
-  if(o.time) sub=o.time+' · '+sub;
-  const conv=o.fcur?`<small>${money(o.famount,o.fcur)} · курс ${nf2.format(o.frate)}</small>`:o.type==='transfer'&&o.toAmount&&acc(o.to)&&acc(o.to).cur!==cur?`<small>→ ${money(o.toAmount,acc(o.to).cur)} · курс ${nf2.format(o.rate||fxRate(cur,acc(o.to).cur,o.amount,o.toAmount))}</small>`:cur!=='KZT'?`<small>≈ ${money(toKZT(o.amount,a))}</small>`:'';
-  return `<button class="tx" data-act="op" data-arg="${o.id}">${icon}<div class="t"><b>${esc(title)}${tags}</b><span>${esc(sub)}</span></div><div class="a ${cls}">${amt}${conv}</div></button>`;
-}
-const dayLabel=d=>{const x=new Date(d);const wd=['Вс','Пн','Вт','Ср','Чт','Пт','Сб'][x.getDay()];return (d===TODAY_ISO?'Сегодня':wd)+', '+fmtDate(d)};
+const dayLabel=d=>`${WD[pdate(d).getDay()]} ${fmtDate(d)} ${d.slice(0,4)} г.${d===TODAY_ISO?' · сегодня':''}`;
 
 // ---------- MAIN: dashboard ----------
-const HOME_CARDS=[['quick','Быстрый ввод'],['tips','Подсказки: где растут расходы'],['cash','Деньги сейчас'],['capital','Чистый капитал (с учётом долгов)'],['flow','Доходы и расходы'],['forecast','Прогноз денег'],['accounts','Счета'],['upcoming','Ближайшие платежи'],['budget','Бюджет'],['recent','Последние операции']];
+const HOME_CARDS=[['daily','Ежедневный отчёт'],['pie','Отчёт по бюджету (диаграмма)'],['cal','Календарь'],['profit','Чистая прибыль'],['capital','Чистый капитал'],['accounts','Избранный счёт'],['cashflow','Движение денег'],['accline','График основного счёта'],['quick','Быстрый ввод'],['tips','Подсказки: где растут расходы'],['cash','Деньги сейчас'],['flow','Доходы и расходы'],['forecast','Прогноз денег'],['upcoming','Ближайшие платежи'],['budget','Бюджет'],['recent','Последние операции']];
 function dash(){
   if(S.ui.home.flow===undefined){S.ui.home.flow=S.ui.home.stats!==false}
+  if(!S.ui.home.v){S.ui.home.v=2;S.ui.home.capital=true}
   const H=S.ui.home, m=summary(curM), p=summary(prevM(curM));
-  const nw=netWorth(), nw0=netWorth(curM+'-01');
+  
   const out=m.expense+m.loanPay, outP=p.expense+p.loanPay;
   let h=gapCard();
-  if(!liveAccs().length) h+=card('С чего начать','',`<span>1. Добавьте свои карты, наличные и депозиты с текущими остатками.<br>2. Или перенесите историю из Bluecoins: Настройки → Импорт.</span>`,more('Импорт из Bluecoins','go','settings')+`<button class="tbtn" style="color:#fff;background:var(--primary);margin:6px 8px 6px 0;border-radius:4px;padding:8px 16px" data-act="addAcc">Добавить счёт</button>`);
+  if(!liveAccs().length) h+=card('С чего начать','',`<span>1. Добавьте свои карты, наличные и депозиты с текущими остатками.<br>2. Или перенесите историю из Bluecoins: Настройки → Импорт.</span>`,more('Импорт из Bluecoins','go','settings')+`<button class="tbtn" style="color:var(--on-primary);background:var(--primary);margin:6px 8px 6px 0;border-radius:4px;padding:8px 16px" data-act="addAcc">Добавить счёт</button>`);
+  // сначала карточки в порядке Bluecoins, затем собственные
+  if(H.daily!==false) h+=cardW('daily',dailyCard);
+  if(H.pie!==false) h+=cardW('pie',()=>pieCard(summary(curM)));
+  if(H.cal!==false) h+=`<section class="card dc">${calGrid('blDay')}</section>`;
+  if(H.profit!==false) h+=cardW('profit',profitCard);
+  if(H.capital!==false) h+=capitalCard();
+  if(H.accounts!==false) h+=favCard();
+  if(H.cashflow!==false) h+=cardW('cashflow',cashflowCard);
+  if(H.accline!==false) h+=accLineCard();
   if(H.quick!==false) h+=quickCard();
   if(H.tips!==false) h+=tipsCard();
   if(H.cash!==false){
@@ -116,9 +92,6 @@ function dash(){
       ${inGoals?`<span class="small muted">Отложено на цели: ${money(inGoals)}</span>`:''}
       <span class="small muted">Кредитки не учитываются: это деньги банка.</span>`,more('Все счета','go','accounts'));
   }
-  if(H.capital) h+=card('Чистый капитал','сегодня',`<div class="big ${nw.net<0?'exp':''}">${money(nw.net)}</div>
-    <div class="cols"><div><span class="small muted">Активы</span><b class="b inc">${money(nw.assets)}</b></div><div><span class="small muted">Обязательства</span><b class="b exp">${money(nw.liab)}</b></div></div>
-    <span class="small muted">С начала месяца: <b class="${nw.net-nw0.net>=0?'inc':'exp'}">${sgn(nw.net-nw0.net)}</b> · в долларах ${money(nw.net/rate('USD'),'USD')}</span>`,more('Подробнее','goRep','nw'));
   if(H.flow){
     const mx=Math.max(m.income,out,1);
     const monthlyDebt=monthlyLoansTotal(); const dti=p.income?monthlyDebt/p.income*100:0;
@@ -132,10 +105,6 @@ function dash(){
       <div class="row small"><span class="muted">Долговая нагрузка</span><span class="pill ${dti<30?'inc':dti<45?'warn':'exp'}">${Math.round(dti)}% · ${dti<30?'норма':dti<45?'внимание':'опасно'}</span></div>`,more('Отчёты','go','reports'));
   }
   if(H.forecast) h+=forecastCard();
-  if(H.accounts){
-    const rows=liveAccs().map(a=>accRow(a)).join('');
-    h+=listCard('Счета',money(cashTotal()),rows,more('Все счета','go','accounts'));
-  }
   if(H.upcoming) h+=listCard('Ближайшие платежи','',upcoming().slice(0,4).map(remRow).join(''),more('Все напоминания','tab','rem'));
   if(H.budget){
     const all=Object.keys(S.budgets), cats=all.filter(k2=>!subOf(k2)||!S.budgets[mainOf(k2)]); const lim=cats.reduce((s,c)=>s+S.budgets[c],0); const sp=cats.reduce((s,c)=>s+spentFor(c,m),0);
@@ -150,24 +119,26 @@ function dash(){
 function accRow(a){
   const b=accBalance(a);
   const kind={card:'Карта',cash:'Наличные',deposit:'Депозит · '+a.rate+'%',credit:'Кредитная карта · лимит '+k(a.limit)}[a.kind]+(a.cur!=='KZT'?' · '+a.cur:'');
-  const col={card:'#1E88E5',cash:'#43A047',deposit:'#F9A825',credit:'#E53935'}[a.kind];
+  const col={card:'var(--tr)',cash:'var(--inc)',deposit:'#F9A825',credit:'var(--exp)'}[a.kind];
   const sym=a.kind==='cash'?'₸':a.kind==='deposit'?'%':a.cur==='USD'?'$':ic('card',2.2).replace('<svg','<svg width="20" height="20"');
   return `<button class="tx" data-act="accMenu" data-arg="${a.id}">${roundIcon(sym,col)}<div class="t"><b>${esc(a.name)}</b><span>${kind}</span></div><div class="a ${b<0?'exp':''}">${money(b,a.cur)}${a.cur!=='KZT'?`<small>≈ ${money(toKZT(b,a))}</small>`:''}</div></button>`;
 }
-const REM_COL={loan:'#F57C00',card:'#E53935',rec:'#1E88E5',income:'#2E9D4E',owe:'#E53935',owed:'#2E9D4E'};
+const REM_COL={loan:'var(--loan)',card:'var(--exp)',rec:'var(--tr)',income:'var(--inc)',owe:'var(--exp)',owed:'var(--inc)'};
 function remRow(u){
   const d=new Date(u.date), days=Math.round((d-TODAY)/864e5), a=u.acc&&acc(u.acc);
   const paidNow=u.rid&&u.paid&&ym(u.date)!==curM;
-  const btn=u.loan?more(schemeOf(S.loans.find(l=>l.id===u.loan))==='bullet'?'Вернуть':'Оплатить','payLoan',u.loan):u.card?more('Погасить','payCard',u.card):u.debt?more(u.kind==='owe'?'Вернуть':'Получить','settle',u.debt):u.rid&&!paidNow?more(u.kind==='income'?'Получил':'Оплатить','recPay',u.rid+'|'+u.date):'';
+  const btn=u.rep?'':u.loan?more(schemeOf(S.loans.find(l=>l.id===u.loan))==='bullet'?'Вернуть':'Оплатить','payLoan',u.loan):u.card?more('Погасить','payCard',u.card):u.debt?more(u.kind==='owe'?'Вернуть':'Получить','settle',u.debt):u.rid&&!paidNow?more(u.kind==='income'?'Получил':'Оплатить','recPay',u.rid+'|'+u.date):'';
   const when=u.overdue?`<b class="exp">просрочено с ${fmtDate(u.date)}</b>`:`${fmtDate(u.date)}${u.time?' в '+u.time:''} · ${days===0?'сегодня':days===1?'завтра':'через '+days+' дн.'}`;
   const from=(u.freq?u.freq+' · ':'')+(a?`${u.kind==='income'?'на':'с'} «${esc(a.name)}»`:u.card?'с какой карты — выберете':u.debt?'счёт выберете при возврате':'');
-  const main=`${roundIcon(d.getDate(),u.overdue?'#C62828':REM_COL[u.kind]||'#78909C')}<div class="t"><b>${esc(u.name)}</b><span>${when}${u.auto?' · авто':''}${paidNow?' · за этот месяц оплачено ✓':''}</span>${from?`<span>${from}</span>`:''}</div>`;
+  const main=`${roundIcon(d.getDate(),u.overdue?'var(--exp)':REM_COL[u.kind]||'#78909C')}<div class="t"><b>${esc(u.name)}</b><span>${when}${u.auto?' · авто':''}${paidNow?' · за этот месяц оплачено ✓':''}</span>${from?`<span>${from}</span>`:''}</div>`;
   return `<div class="tx">${u.rid?`<button class="txmain" data-act="recEdit" data-arg="${u.rid}" aria-label="Изменить «${esc(u.name)}»">${main}</button>`:main}<div class="a ${u.kind==='owed'||u.kind==='income'?'inc':''}">${money(u.amount,u.cur)}${btn?`<small>${btn.replace('class="tbtn"','class="tbtn" style="padding:4px 0"')}</small>`:''}</div></div>`;
 }
 // ---------- MAIN: operations ----------
 // ---------- фильтры операций (как в Bluecoins) ----------
-const defaultF=()=>({preset:'all',from:'',to:'',type:'all',cats:[],accs:[],labels:[],noLabel:false,status:'all',amin:'',amax:'',group:'day',compact:false,oldest:false,showTotal:true,trInTotal:false});
-const PRESETS={all:'Всё время',today:'Сегодня',yesterday:'Вчера',week:'Эта неделя',lastweek:'Прошлая неделя',month:'Этот месяц',prev:'Прошлый месяц',quarter:'Этот квартал',d30:'30 дней',d90:'90 дней',year:'Этот год',lastyear:'Прошлый год',custom:'Свой период'};
+// условия отбора; вид списка (группировка, строки, переключатели) хранится отдельно и не сбрасывается вместе с ними
+const F_COND={preset:'all',from:'',to:'',type:'all',cats:[],accs:[],labels:[],noLabel:false,hasLabel:false,status:'all',amin:'',amax:'',q:''};
+const defaultF=()=>baseF('ops');
+const PRESETS={all:'Все',today:'Сегодня',yesterday:'Вчера',week:'Эта неделя',lastweek:'Прошлая неделя',half:'Эти полмесяца',month:'Этот месяц',prev:'Прошлый месяц',quarter:'Этот квартал',lastquarter:'Прошлый квартал',year:'Этот год',lastyear:'Прошлый год',d7:'За последние 7 дней',d14:'За последние 14 дней',d30:'За последние 30 дней',d90:'За последние 90 дней',custom:'Пользовательские даты'};
 function presetRange(F){
   const y=TODAY.getFullYear(),m=TODAY.getMonth(),dow=(TODAY.getDay()+6)%7;
   switch(F.preset){
@@ -179,6 +150,13 @@ function presetRange(F){
     case 'lastyear':return [(y-1)+'-01-01',(y-1)+'-12-31'];
     case 'month':return [iso(new Date(y,m,1)),iso(new Date(y,m+1,0))];
     case 'prev':return [iso(new Date(y,m-1,1)),iso(new Date(y,m,0))];
+    case 'half':{const d=TODAY.getDate()>15;return [iso(new Date(y,m,d?16:1)),iso(d?new Date(y,m+1,0):new Date(y,m,15))]}
+    case 'lastquarter':{const q=m-m%3-3;return [iso(new Date(y,q,1)),iso(new Date(y,q+3,0))]}
+    case 'nextmonth':return [iso(new Date(y,m+1,1)),iso(new Date(y,m+2,0))];
+    case 'next7':return [TODAY_ISO,addDays(TODAY_ISO,7)];
+    case 'next30':return [TODAY_ISO,addDays(TODAY_ISO,30)];
+    case 'd7':return [addDays(TODAY_ISO,-6),TODAY_ISO];
+    case 'd14':return [addDays(TODAY_ISO,-13),TODAY_ISO];
     case 'd30':return [iso(new Date(TODAY.getTime()-29*864e5)),TODAY_ISO];
     case 'd90':return [iso(new Date(TODAY.getTime()-89*864e5)),TODAY_ISO];
     case 'year':return [y+'-01-01',y+'-12-31'];
@@ -186,24 +164,28 @@ function presetRange(F){
     default:return ['0000','9999'];
   }
 }
-const activeFilterCount=F=>{const d=defaultF();let n=0;for(const k of ['preset','type','status','amin','amax','noLabel'])if(F[k]!==d[k])n++;return n+(F.cats.length?1:0)+(F.accs.length?1:0)+(F.labels.length?1:0)};
+const LOAN_CAT='§loan'; // платежи по кредитам в списке категорий
+// подходит ли операция под условия (без учёта дат)
+function matchF(o,F){
+  if(F.type==='expense'&&!(o.type==='expense'||o.type==='loan'||(o.type==='debt'&&o.kind==='out'))) return false;
+  if(F.type==='income'&&!(o.type==='income'||o.type==='loanIn'||(o.type==='debt'&&o.kind==='in'))) return false;
+  if(F.type==='transfer'&&o.type!=='transfer') return false;
+  if(F.type==='loan'&&!(o.type==='loan'||o.type==='loanIn')) return false;
+  if(F.type==='debt'&&o.type!=='debt') return false;
+  if(F.cats.length&&!(o.type==='loan'?F.cats.includes(LOAN_CAT):parts(o).some(p=>catIn(p.cat,F)))) return false;
+  if(F.accs.length&&!F.accs.includes(o.acc)&&!F.accs.includes(o.to)) return false;
+  const L=o.labels||[];
+  if(F.noLabel&&L.length||F.hasLabel&&!L.length) return false;
+  if(F.labels.length&&!L.some(l=>F.labels.includes(l))) return false;
+  if(F.status==='cleared'&&!o.cleared||F.status==='none'&&o.cleared) return false;
+  if(F.amin!==''||F.amax!==''){const v=toKZT(o.amount,acc(o.acc));if(F.amin!==''&&v<num(F.amin)||F.amax!==''&&v>num(F.amax)) return false}
+  return true;
+}
+const catIn=(c,F)=>F.cats.includes(c)||F.cats.includes(mainOf(c));
 function filtered(){
   const F=R.F||(R.F=defaultF()), q=R.opQ.trim().toLowerCase(), [from,to]=presetRange(F);
-  const amin=F.amin===''?null:num(F.amin), amax=F.amax===''?null:num(F.amax);
   return S.ops.filter(o=>{
-    if(o.date<from||o.date>to) return false;
-    if(F.type==='expense'&&!(o.type==='expense'||o.type==='loan'||(o.type==='debt'&&o.kind==='out'))) return false;
-    if(F.type==='income'&&!(o.type==='income'||o.type==='loanIn'||(o.type==='debt'&&o.kind==='in'))) return false;
-    if(F.type==='transfer'&&o.type!=='transfer') return false;
-    if(F.type==='loan'&&!(o.type==='loan'||o.type==='loanIn')) return false;
-    if(F.type==='debt'&&o.type!=='debt') return false;
-    if(F.cats.length&&!parts(o).some(p=>F.cats.includes(p.cat)||F.cats.includes(mainOf(p.cat)))) return false;
-    if(F.accs.length&&!F.accs.includes(o.acc)&&!F.accs.includes(o.to)) return false;
-    if(F.noLabel&&(o.labels||[]).length) return false;
-    if(F.labels.length&&!(o.labels||[]).some(l=>F.labels.includes(l))) return false;
-    if(F.status==='cleared'&&!o.cleared) return false;
-    if(F.status==='none'&&o.cleared) return false;
-    const v=toKZT(o.amount,acc(o.acc)); if(amin!==null&&v<amin) return false; if(amax!==null&&v>amax) return false;
+    if(o.date<from||o.date>to||!matchF(o,F)) return false;
     if(q){const hay=[o.note,o.memo,o.cat,...parts(o).map(p=>p.cat),...(o.labels||[]),acc(o.acc)?.name,acc(o.to)?.name,String(o.amount),o.time].join(' ').toLowerCase(); if(!hay.includes(q)) return false}
     return true;
   });
@@ -216,7 +198,7 @@ function grouped(list){
   const lim=R.opLimit||200, sorted=all.slice(0,lim), moreBtn=all.length>lim?`<button class="btn out" style="width:100%;margin-top:8px" data-act="opMore">Показать ещё (${nf.format(all.length-lim)})</button>`:'';
   const groups={};sorted.forEach(o=>{const key=groupKey(o.date,g);(groups[key]=groups[key]||[]).push(o)});
   const keys=Object.keys(groups).sort(); if(!F.oldest) keys.reverse();
-  return `<section class="card${F.compact?' compact':''}"><div class="list">${keys.map(k2=>{
+  return `<section class="card ${F.style==='mini'?'compact':F.style==='compact'?'tight':''}${F.icons?'':' noic'}${F.showBal?'':' nobal'}"><div class="list">${keys.map(k2=>{
     const tot=groups[k2].reduce((s,o)=>s+flowSign(o)*toKZT(o.amount,acc(o.acc)),0);
     return `<div class="dayh"><span>${groupLabel(k2,g)}${g!=='day'?' · '+groups[k2].length:''}</span><span class="${tot>0?'inc':''}">${tot?sgn(tot):''}</span></div>`+groups[k2].map(txRow).join('')}).join('')}</div></section>${moreBtn}`;
 }
@@ -225,24 +207,11 @@ function totalsLine(list){
   let inc=0,out=0,tr=0;for(const o of list){const v=toKZT(o.amount,acc(o.acc)),f=flowSign(o);if(f>0)inc+=v;else if(f<0)out+=v;else tr+=v}
   return `<div class="row small" style="padding:0 8px;flex-wrap:wrap"><span class="muted">Операций: ${list.length}</span><span>${inc?`<b class="inc">${sgn(inc)}</b> · `:''}<b class="exp">${sgn(-out)}</b>${F.trInTotal&&tr?` · переводы <b>${money(tr)}</b>`:''} · итог <b class="${inc-out>=0?'inc':'exp'}">${sgn(inc-out)}</b></span></div>`;
 }
-function filterChips(){
-  const F=R.F, out=[], [from,to]=presetRange(F);
-  if(F.preset!=='all') out.push(F.preset==='custom'?rangeLabel(F.from,F.to):PRESETS[F.preset]);
-  if(F.type!=='all') out.push({expense:'Расходы',income:'Доходы',transfer:'Переводы',loan:'Кредиты',debt:'Долги'}[F.type]);
-  if(F.cats.length) out.push(F.cats.length>2?F.cats.length+' категории':F.cats.join(', '));
-  if(F.accs.length) out.push(F.accs.map(id=>acc(id)?.name).join(', '));
-  if(F.labels.length) out.push('# '+F.labels.join(', #')); if(F.noLabel) out.push('Без меток');
-  if(F.status!=='all') out.push(F.status==='cleared'?'Сверено':'Не сверено');
-  if(F.amin!==''||F.amax!=='') out.push(`Сумма ${F.amin!==''?'от '+k(num(F.amin)):''} ${F.amax!==''?'до '+k(num(F.amax)):''}`.trim());
-  return out;
-}
 function opsPage(){
   if(!R.F) R.F=defaultF();
-  const list=filtered(), chips=filterChips(), n=activeFilterCount(R.F);
-  return `<div class="searchbox"><input id="q" type="search" placeholder="Поиск: Magnum, кафе, 25000, 18:45…" value="${esc(R.opQ)}" aria-label="Поиск"><button class="btn ${n?'':'out'}" style="padding:9px 14px" data-act="openFilter">${ic('chart').replace('<svg','<svg width="16" height="16" style="vertical-align:-3px"')} Фильтр${n?' · '+n:''}</button></div>
-  <div class="chips">${[['all','Все'],['expense','Расходы'],['income','Доходы'],['transfer','Переводы']].map(([k2,nm])=>`<button class="chip" data-act="opType" data-arg="${k2}" aria-pressed="${R.F.type===k2}">${nm}</button>`).join('')}${(S.savedFilters||[]).map((sf,i)=>`<button class="chip" data-act="applySaved" data-arg="${i}">★ ${esc(sf.name)}</button>`).join('')}</div>
-  ${chips.length?`<div class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:0">Фильтр: <b>${chips.map(esc).join(' · ')}</b></span><button class="tbtn" style="padding:0" data-act="exportF">Экспорт</button><button class="tbtn" style="padding:0" data-act="resetFilter">Сбросить</button></div>`:''}
-  ${opsPeriodBar()}
+  const list=filtered();
+  return `<div class="searchbox"><input id="q" type="search" placeholder="Поиск: Magnum, кафе, 25000, 18:45…" value="${esc(R.opQ)}" aria-label="Поиск"></div>
+  ${fNote('ops')}${opsPeriodBar()}
   <div id="opsTot">${totalsLine(list)}</div><div id="opsList">${grouped(list)}</div>`;
 }
 // строка периода над списком: ‹ Октябрь 2026 › — стрелки листают тот же по длине период
@@ -260,53 +229,34 @@ function drawOpsPeriod(){
     <div class="fld"><label>Свой период · с какой даты по какую</label><div class="two">${dateFld('op-from','С',fv)}${dateFld('op-to','По',tv)}</div><span class="small muted">Можно оставить одну дату: «с 1 марта» или «по 15 мая».</span></div>
     <button class="btn" data-act="opsCustom">Показать</button>`,'Период');
 }
-let FT; // черновик фильтра в листе
-function openFilter(){FT=JSON.parse(JSON.stringify(R.F||defaultF()));drawFilter()}
-function readFilterInputs(){if(!FT)return;const g=id=>val(id);if(FT.preset==='custom'){if(g('ft-from')!==undefined)FT.from=g('ft-from');if(g('ft-to')!==undefined)FT.to=g('ft-to');if(FT.from&&FT.to&&FT.from>FT.to)[FT.from,FT.to]=[FT.to,FT.from]}if(g('ft-amin')!==undefined)FT.amin=g('ft-amin');if(g('ft-amax')!==undefined)FT.amax=g('ft-amax')}
-function drawFilter(){
-  readFilterInputs();
-  const chip=(field,value,label,multi)=>`<button class="chip" data-act="ft" data-arg="${field}|${esc(value)}|${multi?1:0}" aria-pressed="${multi?FT[field].includes(value):FT[field]===value}">${label}</button>`;
-  const sec=(t,body)=>`<div class="fld"><label>${t}</label>${body}</div>`;
-  sheet(`<h3>Фильтр операций</h3>
-    ${(()=>{const [f,t]=FT.preset==='custom'?[FT.from||'',FT.to||'']:FT.preset==='all'?['','']:presetRange(FT);
-      return sec('Период',`<div class="chips">${Object.entries(PRESETS).map(([k2,n])=>chip('preset',k2,n)).join('')}</div><div class="two" style="margin-top:8px">${dateFld('ft-from','С',f)}${dateFld('ft-to','По',t)}</div><span class="small muted">Выберите готовый период или поставьте свои даты: «С» и «По». Одну из дат можно не заполнять.</span>`)})()}
-    ${sec('Тип операции',`<div class="chips">${[['all','Все'],['expense','Расходы'],['income','Доходы'],['transfer','Переводы'],['loan','Кредиты'],['debt','Долги']].map(([k2,n])=>chip('type',k2,n)).join('')}</div>`)}
-    ${sec('Категории · можно несколько',`<div class="chips">${[...EXP_CATS,...INC_CATS.filter(c=>!EXP_CATS.includes(c))].map(c=>chip('cats',c,c+(subsOf(c).length?' ›':''),true)).join('')}</div>`)}
-    ${(()=>{const ms=[...new Set(FT.cats.map(mainOf))].filter(x=>subsOf(x).length);return ms.length?sec('Подкатегории · уточнить',`<div class="chips">${ms.flatMap(x=>subsOf(x).map(sb=>chip('cats',ckey(x,sb),esc(x)+' › '+esc(sb),true))).join('')}</div><span class="small muted">Если выбрана вся категория, подкатегории уже входят в неё. Снимите категорию, чтобы смотреть только подкатегорию.</span>`):''})()}
-    ${sec('Счета · можно несколько',`<div class="chips">${S.accounts.map(a=>chip('accs',a.id,esc(a.name)+(a.archived?' (архив)':''),true)).join('')}</div>`)}
-    ${allLabels().length?sec('Метки',`<div class="chips">${allLabels().map(l=>chip('labels',l,'# '+esc(l),true)).join('')}<button class="chip" data-act="ftNoLabel" aria-pressed="${FT.noLabel}">Без меток</button></div>`):''}
-    ${sec('Статус',segBtns('ftStatus',[['all','Все'],['cleared','Сверено'],['none','Не сверено']],FT.status))}
-    <div class="two">${numFld('ft-amin','Сумма от, ₸',FT.amin)}${numFld('ft-amax','Сумма до, ₸',FT.amax)}</div>
-    ${sec('Группировать',segBtns('ftGroup',[['day','По дням'],['week','По неделям'],['month','По месяцам']],FT.group))}
-    ${sec('Вид списка',segBtns('ftCompact',[['0','Обычный'],['1','Компактный']],FT.compact?'1':'0'))}
-    <div class="card" style="box-shadow:none;border:1px solid var(--line)">
-      <label class="srow"><span>Сначала старые</span><input type="checkbox" class="switch" id="ft-oldest" ${FT.oldest?'checked':''}></label>
-      <label class="srow"><span>Показывать итог</span><input type="checkbox" class="switch" id="ft-total" ${FT.showTotal?'checked':''}></label>
-      <label class="srow"><span>Переводы в итоге</span><input type="checkbox" class="switch" id="ft-tr" ${FT.trInTotal?'checked':''}></label>
-    </div>
-    ${sec('Сохранить этот фильтр',`<div class="searchbox" style="padding:0"><input id="ft-name" placeholder="Название, например «Кафе за месяц»" style="flex:1"><button class="btn out" style="padding:9px 14px" data-act="saveFilter">Сохранить</button></div>`)}
-    ${(S.savedFilters||[]).length?sec('Сохранённые фильтры',`<div class="list" style="margin:0 -16px">${S.savedFilters.map((sf,i)=>`<div class="srow"><span>★ ${esc(sf.name)}</span><button class="tbtn" data-act="applySaved" data-arg="${i}">Применить</button><button class="tbtn" style="color:var(--exp)" data-act="delSaved" data-arg="${i}">Удалить</button></div>`).join('')}</div>`):''}
-    <div class="two"><button class="btn out" data-act="resetFilter">Сбросить</button><button class="btn" data-act="applyFilter">Показать</button></div>`,'Фильтр');
+// напоминания: ближайшие платежи и, если включено, каждый повтор внутри периода
+function remList(F){
+  const [from,to]=presetRange(F),base=upcoming(),L=[...base],end=to>='9999'?addDays(TODAY_ISO,365):to;
+  if(F.every||from>TODAY_ISO) for(const u of base){
+    if(u.overdue) continue;
+    if(u.rid){const r=S.recurring.find(x=>x.id===u.rid);for(const d of recDues(r,addDays(u.date,1),end))L.push({...u,date:d,paid:false,rep:true})}
+    if(u.loan) for(const x of loanSchedule(S.loans.find(l=>l.id===u.loan))) if(x.date>u.date&&x.date<=end) L.push({...u,date:x.date,amount:x.pay,rep:true});
+  }
+  const q=F.q.trim().toLowerCase();
+  return L.filter(u=>{
+    if(u.overdue?from>TODAY_ISO:u.date<from||u.date>to) return false;
+    if(F.type!=='all'&&!(F.type==='debt'?u.debt:F.type==='overdue'?u.overdue:u.kind===F.type)) return false;
+    const r=u.rid&&S.recurring.find(x=>x.id===u.rid);
+    if(F.cats.length&&!(u.loan?F.cats.includes(LOAN_CAT):r&&catIn(r.cat,F))) return false;
+    if(F.accs.length&&!F.accs.includes(u.acc||u.card)) return false;
+    const v=u.amount*rate(u.cur||'KZT');if(F.amin!==''&&v<num(F.amin)||F.amax!==''&&v>num(F.amax)) return false;
+    return !q||[u.name,r?.cat,acc(u.acc)?.name,u.amount].join(' ').toLowerCase().includes(q);
+  }).sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')));
 }
-function readSwitches(){const c=id=>document.getElementById(id)?.checked;if(document.getElementById('ft-oldest')){FT.oldest=!!c('ft-oldest');FT.showTotal=!!c('ft-total');FT.trInTotal=!!c('ft-tr')}}
-
 function remPage(){
-  const RF2=R.rem||(R.rem={type:'all',period:'month',acc:''});
-  const end={week:iso(new Date(TODAY.getTime()+7*864e5)),month:iso(new Date(TODAY.getFullYear(),TODAY.getMonth()+1,0)),next30:iso(new Date(TODAY.getTime()+30*864e5)),all:'9999'}[RF2.period];
-  const TYPES={all:'Все',loan:'Кредиты',card:'Кредитки',rec:'Регулярные',income:'Доходы',debt:'Долги',overdue:'Просроченные'};
-  let all=upcoming().filter(u=>RF2.period==='overdue'?u.overdue:(u.overdue||u.date<=end));
-  if(RF2.type!=='all') all=all.filter(u=>RF2.type==='debt'?!!u.debt:RF2.type==='overdue'?u.overdue:u.kind===RF2.type);
-  if(RF2.acc) all=all.filter(u=>u.acc===RF2.acc||u.card===RF2.acc);
-  const over=upcoming().filter(u=>u.overdue);
-  const outSum=all.filter(u=>!['income','owed'].includes(u.kind)).reduce((s,u)=>s+u.amount*rate(u.cur||'KZT'),0), inSum=all.filter(u=>['income','owed'].includes(u.kind)).reduce((s,u)=>s+u.amount*rate(u.cur||'KZT'),0);
-  const bar=`<div class="chips">${Object.entries({week:'7 дней',month:'До конца месяца',next30:'30 дней',all:'Все'}).map(([k,n])=>`<button class="chip" data-act="remF" data-arg="period:${k}" aria-pressed="${RF2.period===k}">${n}</button>`).join('')}</div>
-    <div class="chips">${Object.entries(TYPES).map(([k,n])=>`<button class="chip" data-act="remF" data-arg="type:${k}" aria-pressed="${RF2.type===k}">${n}${k==='overdue'&&over.length?' · '+over.length:''}</button>`).join('')}</div>
-    <div class="searchbox" style="padding:0"><select id="remAcc" aria-label="Счёт" style="flex:1"><option value="">Со всех счетов</option>${liveAccs().map(a=>`<option value="${a.id}" ${RF2.acc===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></div>`;
+  const F=FS('rem'),all=remList(F),[f,t]=presetRange(F),inn=u=>['income','owed'].includes(u.kind),v=u=>u.amount*rate(u.cur||'KZT');
+  const outSum=all.filter(u=>!inn(u)).reduce((s,u)=>s+v(u),0), inSum=all.filter(inn).reduce((s,u)=>s+v(u),0);
   const byDay={};all.forEach(u=>{const key=u.overdue?'0':u.date;(byDay[key]=byDay[key]||[]).push(u)});
-  const listHtml=Object.keys(byDay).sort().map(k=>`<div class="dayh"><span>${k==='0'?'<b class="exp">Просрочено</b>':dayLabel(k)}</span><span>${money(byDay[k].reduce((s,u)=>s+(['income','owed'].includes(u.kind)?1:-1)*u.amount*rate(u.cur||'KZT'),0))}</span></div>`+byDay[k].map(remRow).join('')).join('');
+  const listHtml=Object.keys(byDay).sort().map(k=>`<div class="dayh"><span>${k==='0'?'<b class="exp">Просрочено</b>':dayLabel(k)}</span><span>${money(byDay[k].reduce((s,u)=>s+(inn(u)?1:-1)*v(u),0))}</span></div>`+byDay[k].map(remRow).join('')).join('');
   const monthly=S.recurring.filter(r=>r.type!=='income').reduce((s,r)=>s+r.amount,0)+monthlyLoansTotal();
-  return bar+`<div class="row small" style="padding:0 8px"><span class="muted">Платежей: ${all.length}</span><span><b class="exp">${sgn(-outSum)}</b>${inSum?` · <b class="inc">${sgn(inSum)}</b>`:''}</span></div>`+
-    (all.length?`<section class="card"><div class="list">${listHtml}</div></section>`:`<section class="card"><div class="empty">Нет платежей по этим фильтрам</div></section>`)+
+  return fNote('rem')+`<div class="monthbar pbar"><button class="plbl" data-act="openFilter" data-arg="range">${mi('calendar_month',18)} ${esc(f<='0000'?'Все':F.preset==='custom'?rangeLabel(f,t):REM_PRESETS[F.preset])}</button></div>`+
+    (F.showTotal?`<div class="row small" style="padding:0 8px"><span class="muted">Платежей: ${all.length}</span><span><b class="exp">${sgn(-outSum)}</b>${inSum?` · <b class="inc">${sgn(inSum)}</b>`:''}</span></div>`:'')+
+    (all.length?`<section class="card"><div class="list">${listHtml}</div></section>`:`<section class="card"><div class="empty">Нет платежей по этому фильтру</div></section>`)+
     `<button class="btn out" data-act="recNew">+ Регулярный платёж или доход</button><div class="note">Обязательные платежи: <b>${money(monthly)}</b> в месяц. Под каждым платежом видно, с какого счёта он спишется и во сколько. Нажмите на регулярный платёж, чтобы изменить его.</div>`;
 }
 function openRecPay(arg){
@@ -320,8 +270,8 @@ function openRecPay(arg){
 function accountsPage(){
   const g=(t,list)=>{if(!list.length)return '';const tot=list.reduce((s,a)=>s+toKZT(accBalance(a),a),0);return `<div class="grp"><span>${t}</span><span>${money(tot)}</span></div>`+list.map(accRow).join('')};
   const nw=netWorth();
-  const loanRows=activeLoans().map(l=>`<button class="tx" data-act="goDebts" data-arg="loans">${roundIcon('%','#F57C00')}<div class="t"><b>${esc(l.name)}</b><span>${LOAN_KINDS[l.kind]||'Кредит'} · ${l.rate}% · платёж ${k(l.payment)} ${l.day}-го</span></div><div class="a exp">${money(-loanBalance(l))}</div></button>`).join('');
-  const debtRows=S.debts.filter(d=>!debtArchived(d)).map(d=>`<button class="tx" data-act="goDebts" data-arg="${d.dir}">${roundIcon(esc(d.person[0]),d.dir==='owed'?'#2E9D4E':'#E53935')}<div class="t"><b>${esc(d.person)}</b><span>${d.dir==='owed'?'должен мне':'я должен'} · до ${fmtDate(d.due)}</span></div><div class="a ${d.dir==='owed'?'inc':'exp'}">${d.dir==='owed'?'':'−'}${money(debtBalance(d),d.cur)}${d.cur!=='KZT'?`<small>≈ ${money(debtBalance(d)*rate(d.cur))}</small>`:''}</div></button>`).join('');
+  const loanRows=activeLoans().map(l=>`<button class="tx" data-act="goDebts" data-arg="loans">${roundIcon('%','var(--loan)')}<div class="t"><b>${esc(l.name)}</b><span>${LOAN_KINDS[l.kind]||'Кредит'} · ${l.rate}% · платёж ${k(l.payment)} ${l.day}-го</span></div><div class="a exp">${money(-loanBalance(l))}</div></button>`).join('');
+  const debtRows=S.debts.filter(d=>!debtArchived(d)).map(d=>`<button class="tx" data-act="goDebts" data-arg="${d.dir}">${roundIcon(esc(d.person[0]),d.dir==='owed'?'var(--inc)':'var(--exp)')}<div class="t"><b>${esc(d.person)}</b><span>${d.dir==='owed'?'должен мне':'я должен'} · до ${fmtDate(d.due)}</span></div><div class="a ${d.dir==='owed'?'inc':'exp'}">${d.dir==='owed'?'':'−'}${money(debtBalance(d),d.cur)}${d.cur!=='KZT'?`<small>≈ ${money(debtBalance(d)*rate(d.cur))}</small>`:''}</div></button>`).join('');
   const byCur={};S.accounts.forEach(a=>{byCur[a.cur]=(byCur[a.cur]||0)+accBalance(a)});
   return `<button class="btn" data-act="addAcc">+ Добавить карту или счёт</button><section class="card"><div class="list">
     ${g('Карты и наличные',liveAccs(a=>a.kind==='card'||a.kind==='cash'))}
@@ -363,24 +313,6 @@ function budgetPage(){
 }
 
 // ---------- CALENDAR ----------
-function calendarPage(){
-  const [y,mo]=R.calM.split('-').map(Number);
-  const first=new Date(y,mo-1,1), dim=new Date(y,mo,0).getDate(), shift=(first.getDay()+6)%7;
-  const by={};
-  for(const o of S.ops){if(ym(o.date)!==R.calM||o.type==='transfer')continue;const d=+o.date.slice(8);by[d]=by[d]||{i:0,o:0};const v=toKZT(o.amount,acc(o.acc));flowSign(o)>0?by[d].i+=v:by[d].o+=v}
-  if(R.calM>=curM){const tmr=iso(new Date(TODAY.getTime()+864e5)),eom=R.calM+'-'+pad(dim);const plan=(day,amt)=>{by[day]=by[day]||{i:0,o:0};by[day].p=(by[day].p||0)+amt};
-    for(const r of S.recurring) for(const d of recDues(r,tmr,eom)) plan(+d.slice(8),r.amount);
-    for(const l of activeLoans()){const x=loanNext(l);if(x.date&&x.date>TODAY_ISO&&ym(x.date)===R.calM)plan(+x.date.slice(8),x.amount)}}
-  let cells=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<div class="h">${d}</div>`).join('')+'<div class="x"></div>'.repeat(shift);
-  for(let d=1;d<=dim;d++){const ds=R.calM+'-'+pad(d),x=by[d]||{};
-    cells+=`<button data-act="calDay" data-arg="${ds}" aria-pressed="${R.calDay===ds}" class="${ds===TODAY_ISO?'today':''} ${ds>TODAY_ISO?'fut':''}"><b>${d}</b>${x.i?`<span class="inc">+${k(x.i)}</span>`:''}${x.o?`<span class="exp">−${k(x.o)}</span>`:''}${x.p?`<span class="pri">план ${k(x.p)}</span>`:''}</button>`}
-  const tail=(7-(shift+dim)%7)%7; cells+='<div class="x"></div>'.repeat(tail);
-  const s=summary(R.calM), dayOps=S.ops.filter(o=>o.date===R.calDay).sort(byStampDesc);
-  const after=iso(new Date(new Date(R.calDay).getTime()+864e5));
-  return `<section class="card"><div class="row" style="padding:10px 16px"><span class="small">Доходы <b class="inc">${money(s.income)}</b></span><span class="small">Расходы <b class="exp">${money(s.expense+s.loanPay)}</b></span></div><div class="cal">${cells}</div></section>
-  <section class="card"><div class="dayh"><span>${dayLabel(R.calDay)}</span><span>остаток на конец дня ${money(cashTotal(after))}</span></div><div class="list">${dayOps.map(txRow).join('')||'<div class="empty">В этот день операций нет</div>'}</div></section>`;
-}
-
 // ---------- DEBTS ----------
 function debtsPage(){
   const p=summary(prevM(curM));
@@ -419,7 +351,7 @@ function debtsPage(){
   const dfilt=`<div class="chips"><button class="chip" data-act="debtView" data-arg="active" aria-pressed="${R.debtView!=='arc'}">Активные · ${open.length}</button><button class="chip" data-act="debtView" data-arg="arc" aria-pressed="${R.debtView==='arc'}">Архив · ${closed.length}</button></div>`;
   const totKZT=open.reduce((s,d)=>s+debtBalance(d)*rate(d.cur),0);
   const debtCard=d=>{const b=debtBalance(d),hist=debtOps(d);
-    return card(esc(d.person),d.note?esc(d.note):'',`<div class="row"><div><span class="small muted">${dir==='owed'?'Должен мне':'Я должен'}</span><div class="big ${dir==='owed'?'inc':'exp'}" style="font-size:24px">${money(b,d.cur)}</div>${d.cur!=='KZT'?`<span class="small muted">≈ ${money(b*rate(d.cur))}</span>`:''}</div>${roundIcon(esc(d.person[0]),dir==='owed'?'#2E9D4E':'#E53935')}</div>
+    return card(esc(d.person),d.note?esc(d.note):'',`<div class="row"><div><span class="small muted">${dir==='owed'?'Должен мне':'Я должен'}</span><div class="big ${dir==='owed'?'inc':'exp'}" style="font-size:24px">${money(b,d.cur)}</div>${d.cur!=='KZT'?`<span class="small muted">≈ ${money(b*rate(d.cur))}</span>`:''}</div>${roundIcon(esc(d.person[0]),dir==='owed'?'var(--inc)':'var(--exp)')}</div>
       <div class="row small"><span class="muted">Срок возврата</span><b class="${d.due<TODAY_ISO?'exp':''}">${fmtDate(d.due)} ${d.due.slice(0,4)}${d.due<TODAY_ISO?' · просрочено':''}</b></div>
       ${hist.length?`<div class="note" style="display:flex;flex-direction:column;gap:3px">${hist.map(o=>`<div class="row"><span>${fmtDate(o.date)}${o.time?' '+o.time:''} · ${esc(o.note||'')} · ${esc(acc(o.acc)?.name||'')}</span><b class="${o.kind==='in'?'inc':'exp'}">${o.kind==='in'?'+':'−'}${money(o.debtAmount??o.amount,d.cur)}</b></div>`).join('')}</div>`:''}`,
       more('Изменить','debtEdit',d.id)+more('В архив','debtArc',d.id)+more(dir==='owed'?'Дать ещё':'Занять ещё','debtMore',d.id)+`<button class="tbtn" style="color:#fff;background:var(--${dir==='owed'?'inc':'exp'});margin:6px 8px 6px 0;border-radius:4px;padding:8px 16px" data-act="settle" data-arg="${d.id}">${dir==='owed'?'Мне вернули':'Вернуть'}</button>`)};
@@ -481,16 +413,16 @@ function reportsPage(){
   const table=(title,rows,note)=>`<section class="card"><div class="card-h"><h2>${title}</h2></div><div class="tw"><table class="rep">${head}${rows}</table></div>${note?`<div class="card-b"><div class="note">${note}</div></div>`:''}</section>`;
   if(R.rep==='sum'){
     const oA=a.expense+a.loanPay,oB=b.expense+b.loanPay,ins=[];
-    ins.push(['primary',`Доходы ${money(a.income)}: ${a.income>=b.income?'больше':'меньше'}, чем за ${esc(lBl)}, на ${money(Math.abs(a.income-b.income))}.`]);
+    if(a.income||b.income||!OPF) ins.push(['primary',`Доходы ${money(a.income)}: ${a.income>=b.income?'больше':'меньше'}, чем за ${esc(lBl)}, на ${money(Math.abs(a.income-b.income))}.`]);
     ins.push([oA>oB?'exp':'inc',`Расходы вместе с кредитами ${money(oA)}: ${oA>oB?'выросли':'снизились'} на ${money(Math.abs(oA-oB))}.`]);
     const ds=Object.keys(a.exp).map(c=>[c,(a.exp[c]||0)-(b.exp[c]||0)]).sort((x,y)=>y[1]-x[1]);
     if(ds[0]&&ds[0][1]>0) ins.push(['warn',`Сильнее всего выросла категория «${ds[0][0]}»: +${money(ds[0][1])}.`]);
     const dn=ds[ds.length-1]; if(dn&&dn[1]<0) ins.push(['inc',`Сильнее всего снизилась «${dn[0]}»: ${sgn(dn[1])}.`]);
-    const over=isM?Object.keys(S.budgets).filter(c=>spentFor(c,a)>S.budgets[c]):[]; if(over.length) ins.push(['exp',`Превышен бюджет: ${over.map(c=>`${c} (+${k(spentFor(c,a)-S.budgets[c])})`).join(', ')}.`]);
-    const sv=a.income-oA; ins.push([sv>=0?'inc':'exp',`Отложено ${sgn(sv)} (${a.income?Math.round(sv/a.income*100):0}% дохода). За ${esc(lBl)}: ${sgn(b.income-oB)}.`]);
-    const big=S.ops.filter(o=>o.date>=F0&&o.date<=T0&&o.type==='expense'&&o.cat!=='Аренда').sort((x,y)=>toKZT(y.amount,acc(y.acc))-toKZT(x.amount,acc(x.acc)))[0];
+    const over=isM&&!OPF?Object.keys(S.budgets).filter(c=>spentFor(c,a)>S.budgets[c]):[]; if(over.length) ins.push(['exp',`Превышен бюджет: ${over.map(c=>`${c} (+${k(spentFor(c,a)-S.budgets[c])})`).join(', ')}.`]);
+    const sv=a.income-oA; if(!OPF) ins.push([sv>=0?'inc':'exp',`Отложено ${sgn(sv)} (${a.income?Math.round(sv/a.income*100):0}% дохода). За ${esc(lBl)}: ${sgn(b.income-oB)}.`]);
+    const big=opsNow().filter(o=>o.date>=F0&&o.date<=T0&&o.type==='expense'&&o.cat!=='Аренда').sort((x,y)=>toKZT(y.amount,acc(y.acc))-toKZT(x.amount,acc(x.acc)))[0];
     if(big) ins.push(['primary',`Самая крупная трата, кроме аренды: ${big.note||big.cat} ${money(toKZT(big.amount,acc(big.acc)))}, ${fmtDate(big.date)}${big.time?' в '+big.time:''}.`]);
-    const nE=netWorth(endB).net,nS=netWorth(F0).net; ins.push([nE>=nS?'inc':'exp',`Капитал за период: ${sgn(nE-nS)}.`]);
+    const nE=netWorth(endB).net,nS=netWorth(F0).net; if(!OPF) ins.push([nE>=nS?'inc':'exp',`Капитал за период: ${sgn(nE-nS)}.`]);
     const labs=Object.entries(a.labels); if(labs.length) ins.push(['primary',`По меткам: ${labs.map(([l,v])=>l+' '+money(v)).join(', ')}.`]);
     return partial+`<section class="card"><div class="card-h"><h2>Главное за период</h2><span>${esc(rangeLabel(F0,T0))}</span></div><div style="padding-bottom:6px">${ins.map(([c,t])=>`<div class="ins"><i style="background:var(--${c})"></i><span>${t}</span></div>`).join('')}</div></section>`+catChart(a,b,sA,sB);
   }
@@ -570,15 +502,10 @@ function nwChart(pts){
 }
 
 // ---------- управление категориями (раздел «Категории» → «Настройка») ----------
-function catsManageCard(){
-  return `<section class="card"><div class="card-h"><h2>Категории и подкатегории</h2><span>нажмите + чтобы добавить</span></div>
-    ${[['expense','Расходы',EXP_CATS],['income','Доходы',INC_CATS]].map(([t,tn,L])=>`<div class="grp"><span>${tn}</span><span></span></div>`+L.map(c=>`<div class="srow" style="align-items:flex-start">${catIcon(c,true)}<span>${esc(c)}${(S.customCats?.[t]||[]).includes(c)?'<small>своя</small>':''}<span class="chips" style="margin-top:6px">${subsOf(c).map(x=>`<span class="chip" style="padding:3px 4px 3px 10px">${esc(x)} <button class="tbtn" style="padding:0 6px;color:var(--exp)" data-act="subDel" data-arg="${esc(c)}|${esc(x)}" aria-label="Удалить ${esc(x)}">×</button></span>`).join('')}<button class="chip" data-act="subNew" data-arg="${esc(c)}">+ подкатегория</button></span></span>${(S.customCats?.[t]||[]).includes(c)?`<button class="tbtn" style="color:var(--exp)" data-act="catDel" data-arg="${t}|${esc(c)}">Удалить</button>`:''}</div>`).join('')).join('')}
-    <div class="card-f">${more('+ Категория расхода','catNew','expense')}${more('+ Категория дохода','catNew','income')}</div></section>`;
-}
 // ---------- SETTINGS ----------
 function settingsPage(){
   const sw=(attr,on,dis)=>`<input type="checkbox" class="switch" ${attr} ${on?'checked':''} ${dis?'disabled':''}>`;
-  return `<section class="card"><div class="card-h"><h2>Главный экран</h2><span>какие карточки показывать</span></div>${HOME_CARDS.map(([k,n])=>`<label class="srow"><span>${n}</span>${sw(`data-hc="${k}"`,S.ui.home[k]!==false)}</label>`).join('')}</section>
+  return themeCard()+`<section class="card"><div class="card-h"><h2>Главный экран</h2><span>какие карточки показывать</span></div>${HOME_CARDS.map(([k,n])=>`<label class="srow"><span>${n}</span>${sw(`data-hc="${k}"`,S.ui.home[k]!==false)}</label>`).join('')}</section>
   <section class="card"><div class="card-h"><h2>Ввод операций</h2></div><label class="srow"><span>Запоминать последний счёт и валюту<small>${S.remLast!==false?'Новая операция откроется с тем счётом и валютой, что были в прошлый раз':'Выключено: каждый раз основной счёт и валюта счёта'}</small></span>${sw('id="remLast"',S.remLast!==false)}</label></section>
   ${ratesCard()}
   <section class="card"><div class="card-h"><h2>Начальные остатки счетов</h2></div>${S.accounts.map(a=>`<div class="srow"><span>${esc(a.name)}<small>${CUR[a.cur]?.n||a.cur}</small></span><input inputmode="decimal" data-st="${a.id}" value="${a.start}" aria-label="Начальный остаток ${esc(a.name)}"></div>`).join('')}</section>
@@ -695,36 +622,12 @@ function openLabs(){
     <button class="btn" data-act="closeSheet">Готово</button>`,'Ярлыки');
 }
 // Поля «Категория» и «Счёт»: по нажатию открывается окно со списком
-const ACC_COL={card:'#1E88E5',cash:'#43A047',deposit:'#F9A825',credit:'#E53935'};
+const ACC_COL={card:'var(--tr)',cash:'var(--inc)',deposit:'#F9A825',credit:'var(--exp)'};
 const accIcon=a=>roundIcon(a.kind==='cash'?'₸':a.kind==='deposit'?'%':a.cur==='USD'?'$':ic('card',2.2).replace('<svg','<svg width="20" height="20"'),ACC_COL[a.kind]||'#78909C',true);
 const pickRow=(icon,label,value,act,arg='')=>`<button class="frow pickf" data-act="${act}" data-arg="${arg}">${icon}<div class="fc"><label>${label}</label><span class="pv">${value}</span></div><span class="chev">›</span></button>`;
 function catField(){return pickRow(D.cat?catIcon(D.cat,true):`<div class="cic sm" style="background:var(--surface-2);color:var(--muted)">?</div>`,'Категория',D.cat?catName(D.cat):'<span class="muted">Выберите категорию</span>','pickCatL')}
 function accField(f,label,a){return pickRow(a?accIcon(a):'',label,a?`${esc(a.name)} <small>${money(accBalance(a),a.cur)}</small>`:'<span class="muted">Выберите счёт</span>','pickAccL',f)}
 function catFreq(t){const cnt={},since=iso(new Date(TODAY.getTime()-120*864e5));for(const o of S.ops) if(o.type===t&&o.date>=since) for(const p of parts(o)) cnt[mainOf(p.cat)]=(cnt[mainOf(p.cat)]||0)+1;return cnt}
-function catListHtml(main,q){
-  const t=D.type==='income'?'income':'expense',all=t==='income'?INC_CATS:EXP_CATS,ok='<span class="pri" style="font-size:18px">✓</span>';
-  const row=(c,act,arg,sub)=>`<button class="tx" data-act="${act}" data-arg="${esc(arg)}">${catIcon(c,true)}<div class="t"><b>${esc(subOf(c)||c)}</b>${sub?`<span>${sub}</span>`:''}</div>${D.cat===arg&&act==='setCat2'?ok:act==='clMain'?(mainOf(D.cat)===c?ok:'')+'<span class="chev">›</span>':''}</button>`;
-  if(main){const subs=subsOf(main);
-    return row(main,'setCat2',main,'без подкатегории')+subs.map(x=>row(ckey(main,x),'setCat2',ckey(main,x),'')).join('')+`<button class="tx" data-act="subNew" data-arg="${esc(main)}"><div class="cic sm" style="background:var(--surface-2);color:var(--primary)">+</div><div class="t"><b class="pri">Добавить подкатегорию</b></div></button>`}
-  if(q){const s=q.toLowerCase(),hits=[];
-    for(const m of all){if(m.toLowerCase().includes(s))hits.push(row(m,'setCat2',m,subsOf(m).length?'вся категория':''));for(const x of subsOf(m))if(x.toLowerCase().includes(s))hits.push(row(ckey(m,x),'setCat2',ckey(m,x),esc(m)))}
-    return hits.join('')||`<div class="empty">Ничего не нашлось. <button class="tbtn" data-act="catNew" data-arg="${t}">Создать «${esc(q)}»</button></div>`}
-  const cnt=catFreq(t),top=Object.keys(cnt).filter(c=>all.includes(c)).sort((a,b)=>cnt[b]-cnt[a]).slice(0,5);
-  const m=c=>row(c,'clMain',c,subsOf(c).length?subsOf(c).length+' подкат.: '+esc(subsOf(c).slice(0,3).join(', '))+(subsOf(c).length>3?'…':''):'');
-  return (top.length?`<div class="grp"><span>Частые</span><span></span></div>${top.map(m).join('')}<div class="grp"><span>Все категории</span><span></span></div>`:'')+all.map(m).join('')+
-    `<button class="tx" data-act="catNew" data-arg="${t}"><div class="cic sm" style="background:var(--surface-2);color:var(--primary)">+</div><div class="t"><b class="pri">Новая категория</b></div></button>`;
-}
-function openCatList(main){
-  R.clMain=main||null;
-  sheet(`${main?`<div class="row"><button class="tbtn" style="padding:0" data-act="clBack">‹ Все категории</button><span></span></div><h3>${esc(main)}</h3>`:`<h3>${D.type==='income'?'Категория дохода':'Категория расхода'}</h3><div class="fld"><input id="cl-q" placeholder="Поиск: например, мойка" aria-label="Поиск категории" autocomplete="off"></div>`}
-    <div class="list" id="clList" style="margin:0 -16px">${catListHtml(main,'')}</div>`,'Выбор категории');
-}
-function openAccList(f){
-  const t=D.type,list=f==='to'?liveAccs(a=>a.id!==D.acc):t==='income'?accsFor('income'):t==='expense'?accsFor('expense'):liveAccs(a=>t==='loan'?a.kind!=='credit'&&a.kind!=='deposit':true);
-  const KN={card:'Карта',cash:'Наличные',deposit:'Депозит',credit:'Кредитная карта'};
-  sheet(`<h3>${f==='to'?'На какой счёт':t==='income'?'На какой счёт':'С какого счёта'}</h3><div class="list" style="margin:0 -16px">${list.map(a=>{const b=accBalance(a);return `<button class="tx" data-act="setAcc2" data-arg="${f}|${a.id}">${accIcon(a)}<div class="t"><b>${esc(a.name)}</b><span>${KN[a.kind]||''}${a.cur!=='KZT'?' · '+a.cur:''}</span></div><div class="a ${b<0?'exp':''}">${money(b,a.cur)}</div>${D[f]===a.id?'<span class="pri" style="font-size:18px">✓</span>':''}</button>`}).join('')||'<div class="empty">Счетов нет</div>'}
-    <button class="tx" data-act="addAcc"><div class="cic sm" style="background:var(--surface-2);color:var(--primary)">+</div><div class="t"><b class="pri">Добавить счёт</b></div></button></div>`,'Выбор счёта');
-}
 // Категория и подкатегория — две строки с прокруткой вбок: сначала главная категория, под ней её подкатегории
 function catRows(t){
   const all=t==='income'?INC_CATS:EXP_CATS,cnt={},since=iso(new Date(TODAY.getTime()-120*864e5));
@@ -814,18 +717,9 @@ function pickCat(main){
     <span class="small muted">Категории со знаком › содержат подкатегории.</span>`,'Категория');
 }
 function openSubAdd(main){sheet(`<h3>Новая подкатегория в «${esc(main)}»</h3><div class="fld"><label for="sub-n">Название</label><input id="sub-n" placeholder="${{'Транспорт':'Бензин, такси, парковка…','Кафе':'Кофе, обеды, доставка…','Продукты':'Супермаркет, рынок…'}[main]||'Например: …'}"></div>${subsOf(main).length?`<span class="small muted">Уже есть: ${subsOf(main).map(esc).join(', ')}</span>`:''}<p id="serr" class="err" style="padding:0" hidden></p><button class="btn" data-act="subSave" data-arg="${esc(main)}">Добавить</button>`,'Подкатегория')}
-function openOp(id){
-  const o=S.ops.find(x=>x.id===id); if(!o) return; const ps=parts(o);
-  sheet(`<div class="list" style="margin:0 -16px">${txRow(o)}</div>
-    ${ps.length>1?`<div class="note" style="display:flex;flex-direction:column;gap:4px">${ps.map(p=>`<div class="row"><span>${p.cat}</span><b>${money(p.amount)}</b></div>`).join('')}</div>`:''}
-    <span class="small muted">${dayLabel(o.date)} ${o.date.slice(0,4)}${o.time?', '+o.time:''}</span>${o.memo?`<div class="note" style="white-space:pre-wrap">${esc(o.memo)}</div>`:''}
-    <label class="row"><span>Сверено с банком</span><input type="checkbox" class="switch" data-opcl="${o.id}" ${o.cleared?'checked':''}></label>
-    ${o.type==='debt'||o.type==='loanIn'?'<span class="small muted">Эта операция создана из раздела «Кредиты и долги». Её можно удалить, изменить — там.</span>':`<div class="two"><button class="btn out" data-act="opRepeat" data-arg="${o.id}">Повторить</button><button class="btn" data-act="opEdit" data-arg="${o.id}">Изменить</button></div>${o.type==='expense'||o.type==='income'?`<button class="btn text" data-act="tplFrom" data-arg="${o.id}">★ Сохранить как шаблон для быстрого ввода</button>`:''}`}
-    <div id="delWrap"><button class="btn danger" style="width:100%" data-act="del1" data-arg="${o.id}">Удалить операцию</button></div>`,'Операция');
-}
 function openDial(){
   $('#fab').setAttribute('aria-expanded','true');
-  $('#dialLayer').innerHTML=`<div class="dscrim" data-act="closeDial"></div><div class="dial">${[['loan','Платёж по кредиту','%','#F57C00'],['transfer','Перевод','⇄','#1E88E5'],['income','Доход','+','#2E9D4E'],['expense','Расход','−','#E53935']].map(([t,n,s,c])=>`<button data-act="add" data-arg="${t}"><span>${n}</span><i style="background:${c}">${s}</i></button>`).join('')}</div>`;
+  $('#dialLayer').innerHTML=`<div class="dscrim" data-act="closeDial"></div><div class="dial">${[['loan','Платёж по кредиту','%','var(--loan)'],['transfer','Перевод','⇄','var(--tr)'],['income','Доход','+','var(--inc)'],['expense','Расход','−','var(--exp)']].map(([t,n,s,c])=>`<button data-act="add" data-arg="${t}"><span>${n}</span><i style="background:${c}">${s}</i></button>`).join('')}</div>`;
 }
 function closeDial(){ $('#fab').setAttribute('aria-expanded','false'); $('#dialLayer').innerHTML='' }
 
@@ -889,11 +783,11 @@ function openAccMenu(id){
   const item=(act,arg,icon,t,sub,cls='')=>`<button class="tx" data-act="${act}" data-arg="${arg}">${roundIcon(ic(icon,2.2).replace('<svg','<svg width="20" height="20"'),cls||'#78909C')}<div class="t"><b>${t}</b>${sub?`<span>${sub}</span>`:''}</div></button>`;
   sheet(`<div class="row"><div><h3>${esc(a.name)}</h3><span class="small muted">${KIND_INFO[a.kind][0]} · ${CUR[a.cur]?.n||a.cur}</span></div><b class="big" style="font-size:22px">${money(b,a.cur)}</b></div>
     <div class="list" style="margin:0 -16px">
-      ${item('accOps',id,'search','Операции по счёту',n+' операций','#1E88E5')}
-      ${item('accEdit',id,'note','Изменить счёт','название, остаток, ставка, лимит','#F57C00')}
+      ${item('accOps',id,'search','Операции по счёту',n+' операций','var(--tr)')}
+      ${item('accEdit',id,'note','Изменить счёт','название, остаток, ставка, лимит','var(--loan)')}
       ${item('accTr',id,'swap','Перевести с этого счёта','на другую карту, в наличные, на депозит','#00897B')}
-      ${a.archived?item('accUnarc',id,'ok','Вернуть из архива','счёт снова появится в списках','#2E9D4E'):item('accArc',id,'flag','Отправить в архив','скрыть счёт, операции останутся в истории','#757575')}
-      ${n?'':item('accDel',id,'close','Удалить счёт','операций нет, можно удалить','#E53935')}
+      ${a.archived?item('accUnarc',id,'ok','Вернуть из архива','счёт снова появится в списках','var(--inc)'):item('accArc',id,'flag','Отправить в архив','скрыть счёт, операции останутся в истории','#757575')}
+      ${n?'':item('accDel',id,'close','Удалить счёт','операций нет, можно удалить','var(--exp)')}
     </div><div id="arcBox"></div>${n?'<span class="small muted">Счёт с операциями удалить нельзя, чтобы не сломать историю. Его можно отправить в архив.</span>':''}`,'Счёт');
 }
 // ---- кредит: новый или действующий, у каждого вида своя схема расчёта ----
@@ -1000,7 +894,7 @@ function openDebtAdd(dir,moreId){
   DF={dir:d?d.dir:dir,more:moreId||null,via:true};
   const owed=DF.dir==='owed';
   sheet(`<h3>${d?(owed?'Дать ещё: ':'Занять ещё: ')+esc(d.person):owed?'Дал в долг':'Взял в долг'}</h3>
-    ${d?'':`<div class="fld"><label for="d-p">${owed?'Кому дал':'У кого взял'}</label><input id="d-p" placeholder="Имя"></div>`}
+    ${d?'':`<div class="fld"><label for="d-p">${owed?'Кому дал':'У кого взял'}</label><input id="d-p" placeholder="Название"></div>`}
     <div class="two">${numFld('d-a','Сумма')}${d?`<div class="fld"><label>Валюта долга</label><input value="${d.cur}" disabled></div>`:curSelect('d-c','KZT')}</div>
     ${d?'':`<div class="two">${dateFld('d-d','Вернуть до',iso(new Date(TODAY.getFullYear(),TODAY.getMonth()+1,TODAY.getDate())))}<div class="fld"><label for="d-n">Комментарий</label><input id="d-n" placeholder="на что"></div></div>`}
     <label class="row" style="padding:4px 0"><span>${owed?'Деньги ушли с моего счёта':'Деньги пришли на мой счёт'}<br><span class="small muted">Выключите для старого долга, чтобы не менять остатки</span></span><input type="checkbox" class="switch" id="d-via" checked></label>
@@ -1124,14 +1018,14 @@ const fabCtx=()=>R.page==='main'&&R.tab==='rem'?{label:()=>'Регулярный
 const FAB_CTX={
   accounts:{label:()=>'Карта или счёт',fn:()=>openAccAdd()},
   budget:{label:()=>'Лимит',fn:()=>openLimit('')},
-  cats:{label:()=>'Категория',fn:()=>openCatAdd(R.catsT==='income'?'income':'expense')},
+  cats:{label:()=>'Категория',fn:()=>openCatKind()},
   goals:{label:()=>'Цель',fn:()=>openGoalAdd()},
   debts:{label:()=>({loans:'Кредит',cards:'Кредитка',owe:'Взял в долг',owed:'Дал в долг'})[R.debts],fn:()=>R.debts==='loans'?openLoanAdd():R.debts==='cards'?openAccAdd('credit'):openDebtAdd(R.debts)}
 };
 
 // ---------- events ----------
 const ACT={
-  drawer:openDrawer, closeDrawer:()=>{$('#drawerLayer').innerHTML=''}, go:a=>go(a),
+  drawer:()=>openDrawer(), closeDrawer:()=>{$('#drawerLayer').innerHTML=''}, go:a=>go(a),
   tab:a=>{R.page='main';R.tab=a;render();window.scrollTo(0,0)},
   search:()=>{R.page='main';R.tab='ops';render();setTimeout(()=>$('#q')?.focus(),0)},
   debts:a=>{R.debts=a;render()}, goDebts:a=>{R.debts=a;go('debts')},
@@ -1143,19 +1037,11 @@ const ACT={
   repCustom:()=>{let f=val('rp-from'),t=val('rp-to');if(!f||!t)return toast('Укажите обе даты: с какого и по какое число');if(f>t)[f,t]=[t,f];Object.assign(R.rp,{from:f,to:t});closeSheet();render()},
   calM:a=>{R.calM=a==='1'?nextM(R.calM):prevM(R.calM);R.calDay=R.calM===curM?TODAY_ISO:R.calM+'-01';render()},
   calDay:a=>{R.calDay=a;render()},
-  opType:a=>{R.F.type=a;R.opLimit=200;render()}, opMore:()=>{R.opLimit=(R.opLimit||200)+200;const l=filtered();$('#opsList').innerHTML=grouped(l)},
+  opMore:()=>{R.opLimit=(R.opLimit||200)+200;const l=filtered();$('#opsList').innerHTML=grouped(l)},
   opsPeriod:()=>drawOpsPeriod(),
   opsPreset:a=>{R.F.preset=a;R.opLimit=200;closeSheet();render()},
   opsCustom:()=>{let f=val('op-from')||'',t=val('op-to')||'';if(f&&t&&f>t)[f,t]=[t,f];Object.assign(R.F,f||t?{preset:'custom',from:f,to:t}:{preset:'all',from:'',to:''});R.opLimit=200;closeSheet();render()},
   opsShift:a=>{const F=R.F,[f,t]=presetRange(F);if(f<='0000'||t>='9999')return;const [nf_,nt]=shiftRange(f,t,+a);Object.assign(F,{preset:'custom',from:nf_,to:nt});R.opLimit=200;render()},
-  openFilter, ft:a=>{readSwitches();const [f,v,m]=a.split('|');if(m==='1'){FT[f]=FT[f].includes(v)?FT[f].filter(x=>x!==v):[...FT[f],v]}else FT[f]=v;drawFilter()},
-  ftNoLabel:()=>{readSwitches();FT.noLabel=!FT.noLabel;if(FT.noLabel)FT.labels=[];drawFilter()},
-  ftStatus:a=>{readSwitches();FT.status=a;drawFilter()}, ftGroup:a=>{readSwitches();FT.group=a;drawFilter()}, ftCompact:a=>{readSwitches();FT.compact=a==='1';drawFilter()},
-  applyFilter:()=>{readFilterInputs();readSwitches();R.F=FT;R.opLimit=200;closeSheet();render();window.scrollTo(0,0)},
-  resetFilter:()=>{R.F=defaultF();R.opQ='';closeSheet();render()},
-  saveFilter:()=>{readFilterInputs();readSwitches();const n=val('ft-name').trim();if(!n)return toast('Введите название фильтра');S.savedFilters=S.savedFilters||[];S.savedFilters.push({name:n,f:JSON.parse(JSON.stringify(FT))});save();drawFilter();toast(`Фильтр «${n}» сохранён`)},
-  applySaved:a=>{const sf=S.savedFilters[+a];R.F=JSON.parse(JSON.stringify(sf.f));closeSheet();R.page='main';R.tab='ops';render();toast(`Фильтр «${sf.name}»`)},
-  delSaved:a=>{S.savedFilters.splice(+a,1);save();drawFilter()},
   accOps:a=>{closeSheet();R.page='main';R.tab='ops';R.F={...defaultF(),accs:[a]};render();window.scrollTo(0,0)},
   op:a=>openOp(a), closeSheet,
   del1:a=>{$('#delWrap').innerHTML=`<div class="two"><button class="btn out" data-act="closeSheet">Отмена</button><button class="btn danger" data-act="del2" data-arg="${a}">Да, удалить</button></div>`},
@@ -1208,7 +1094,6 @@ const ACT={
   dlab:a=>{readAdd();D.labels=D.labels.includes(a)?D.labels.filter(x=>x!==a):[...D.labels,a];drawAdd()},
   recNow:a=>openRecPay(a+'|'+TODAY_ISO), recPay:a=>openRecPay(a),
   doRecPay:a=>{const r=S.recurring.find(x=>x.id===a),x=num(val('rp-a'));if(!x)return serr('Введите сумму.');addOp({type:r.type,amount:x,cat:r.cat,acc:val('rp-acc'),note:r.name,rec:r.id,date:val('rp-d')||TODAY_ISO,time:val('rp-t')||nowHM()});closeSheet();render();toast(`Записано: ${r.name} ${money(x)} с «${acc(val('rp-acc'))?.name}»`)},
-  remF:a=>{const [k2,v2]=a.split(':');R.rem[k2]=v2;render()},
   recNew:()=>openRec(), recEdit:a=>openRec(a), rfreq:a=>{RF.freq=a;RF.name=val('r-n');RF.amount=val('r-a');drawRec()}, rtype:a=>{RF.type=a;RF.cat=a==='income'?'Зарплата':'Связь';drawRec()},
   recSave:()=>{const n=val('r-n').trim(),a=num(val('r-a')),d=num(val('r-d'));if(!n)return serr('Введите название.');if(!a)return serr('Введите сумму.');if(freqOf(RF)!=='week'&&!(d>=1&&d<=31))return serr('Число месяца от 1 до 31.');
     const r={...RF,name:n,amount:a,day:d||1,wday:+(val('r-w')||RF.wday||1),month:+(val('r-m')||RF.month||1),time:val('r-t')||'09:00',cat:val('r-c'),acc:val('r-acc'),auto:$('#r-auto').checked};if(RF.id){S.recurring[S.recurring.findIndex(x=>x.id===RF.id)]=r}else{r.id=uid();r.created=TODAY_ISO;S.recurring.push(r)}save();closeSheet();render();toast(`«${n}»: ${recLabel(r)}`)},
@@ -1294,7 +1179,7 @@ const ACT={
   imode:(a,b)=>{importMode=a;document.querySelectorAll('[data-act="imode"]').forEach(x=>x.setAttribute('aria-pressed',x===b))},
   export:()=>sheet(`<h3>Экспорт CSV</h3><span class="small muted">${S.ops.length} операций. В демо файл скачать нельзя, поэтому показываю текст: скопируйте и вставьте в Excel или Google Таблицы.</span><div class="fld"><textarea id="csvOut" readonly aria-label="CSV">${esc(exportCSV())}</textarea></div><button class="btn" data-act="copyCsv">Скопировать</button>`,'Экспорт'),
   copyCsv:()=>{const t=$('#csvOut');try{navigator.clipboard.writeText(t.value).then(()=>toast('Скопировано'),()=>{t.select();toast('Текст выделен, скопируйте вручную')})}catch(e){t.select()}},
-  reset:()=>{S=demo();save();R.rp=defaultRp();R.F=defaultF();render();toast('Демо-данные восстановлены')},
+  reset:()=>{S=demo();save();R.rp=defaultRp();R.fl={};R.F=defaultF();render();toast('Демо-данные восстановлены')},
   pin:a=>pinKey(a), pinCancel:()=>{pinSet=false;pinBuf='';$('#lockLayer').innerHTML='';render()}
 };
 document.addEventListener('click',e=>{
@@ -1305,10 +1190,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset.hc){S.ui.home[t.dataset.hc]=t.checked;save();return}
-  if((t.id==='ft-from'||t.id==='ft-to')&&FT){readSwitches();FT.preset='custom';drawFilter();return}
   if(t.dataset.opcl){const o=S.ops.find(x=>x.id===t.dataset.opcl);o.cleared=t.checked;save();render();return}
   if(t.id==='pinOn'){if(t.checked){pinSet=true;pinBuf='';drawLock()}else{S.pin=null;save();render();toast('PIN выключен')}return}
-  if(t.id==='remAcc'){R.rem.acc=t.value;render();return}
   if(t.id==='f-loan'){readAdd();const l=S.loans.find(x=>x.id===t.value),nx=loanNext(l);D.interest=nx.interest;D.amount=nx.amount;D.acc=l.acc;drawAdd();return}
   if(t.id==='f-acc'||t.id==='f-to'){readAdd();D.trate='';D.frate='';drawAdd();return}
   if(t.id==='f-fcur'){readAdd();D.frate='';drawAdd();return}
@@ -1324,7 +1207,7 @@ document.addEventListener('change',e=>{
   if(t.id==='gm-acc'){const g=S.goals.find(x=>x.id===$('[data-act="doGoalMove"]').dataset.arg.split(':')[0]);$('#gm-hint').textContent=goalHint(g,$('[data-act="doGoalMove"]').dataset.arg.endsWith('in'));return}
   if(t.closest&&t.closest('#loanForm')){$('#l-calc').innerHTML=loanCalcText();return}
   if(t.id==='restore'&&t.files[0]){const r=new FileReader();r.onload=()=>{try{const n=restoreJSON(String(r.result));R.page='main';R.tab='dash';render();toast(`Восстановлено: ${n} операций`)}catch(e){toast('Не получилось: '+e.message)}};r.readAsText(t.files[0]);return}
-  if(t.id==='imp'&&t.files[0]){const r=new FileReader();r.onload=()=>{const res=importBluecoins(String(r.result));if(res.err)return toast(res.err);R.page='main';R.tab='ops';R.rp=defaultRp();R.F=defaultF();render();toast(`Импортировано ${res.ok} операций${res.skip?`, пропущено ${res.skip}`:''}. Проверьте начальные остатки в Настройках`)};r.readAsText(t.files[0]);return}
+  if(t.id==='imp'&&t.files[0]){const r=new FileReader();r.onload=()=>{const res=importBluecoins(String(r.result));if(res.err)return toast(res.err);R.page='main';R.tab='ops';R.rp=defaultRp();R.fl={};R.F=defaultF();render();toast(`Импортировано ${res.ok} операций${res.skip?`, пропущено ${res.skip}`:''}. Проверьте начальные остатки в Настройках`)};r.readAsText(t.files[0]);return}
 });
 document.addEventListener('input',e=>{
   const t=e.target;
@@ -1351,5 +1234,6 @@ document.addEventListener('input',e=>{
   if((t.dataset.sa!==undefined||t.id==='f-amount')&&D&&D.splits){readAdd();const s=D.splits.reduce((a,p)=>a+(p.amount||0),0),sp=$('#splitSum');if(sp){sp.textContent=`распределено ${nf.format(s)} из ${nf.format(Number(D.amount)||0)}`;sp.className=s&&D.amount&&s!==Number(D.amount)?'exp':'muted'}}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeSheet();closeDial();$('#drawerLayer').innerHTML=''}});
-if(S.ui.home.flow===undefined) S.ui.home.flow=true; if(S.ui.home.cash===undefined){S.ui.home.cash=true;S.ui.home.capital=false}
+if(S.ui.home.flow===undefined) S.ui.home.flow=true; if(S.ui.home.cash===undefined){S.ui.home.cash=true}
+if(!S.ui.home.v){S.ui.home.v=2;S.ui.home.capital=true} // новый главный экран: карточка капитала теперь график, включена
 // запуск — в конце plan.js, когда загружены все экраны
