@@ -36,22 +36,19 @@ function planPage(){return R.plan==='year'?planYearView():R.plan==='pf'?planFact
 
 // ---------- прогноз ----------
 function forecastView(){
-  const n=R.fcN,f=forecast(n),now=cashTotal(),last=f[n-1],debtNow=activeLoans().reduce((s,l)=>s+loanBalance(l),0);
-  const minC=f.reduce((a,r)=>r.cash<a.cash?r:a,f[0]),minF=f.reduce((a,r)=>r.free<a.free?r:a,f[0]),planned=f.filter(r=>r.src==='plan').length;
-  const gm=f[0].toGoals;
-  let warn='';
-  if(minC.cash<0) warn=`<div class="note" style="background:var(--exp-soft)"><b class="exp">${mIn(minC.m)[0].toUpperCase()+mIn(minC.m).slice(1)} денег может не хватить: ${money(minC.cash)}.</b> Сократите траты, перенесите покупку по цели или найдите доп. доход.</div>`;
-  else if(minF.free<0) warn=`<div class="note" style="background:var(--warn-soft)"><b>Денег хватает, но на все цели не успеваете отложить.</b> ${mIn(minF.m)[0].toUpperCase()+mIn(minF.m).slice(1)} не хватит ${money(-minF.free)} сверх отложенного. Сдвиньте срок цели или уменьшите сумму.</div>`;
-  else warn=`<div class="note" style="background:var(--inc-soft)"><b class="inc">Денег хватает на все платежи и цели.</b> Самый низкий остаток — ${money(minC.cash)} ${mIn(minC.m)}.</div>`;
-  const rows=f.map(r=>`<tr><td>${mLbl(r.m)}${r.src==='plan'?' <span class="pill pri">план</span>':''}${r.spent.length?`<small class="muted" style="display:block">покупка: ${r.spent.map(esc).join(', ')}</small>`:''}</td><td class="inc">${nf.format(r.inc)}</td><td>${nf.format(r.exp+r.goalSpend)}</td><td>${nf.format(r.loans)}</td><td class="${r.cash<0?'exp':''}" style="font-weight:500">${nf.format(r.cash)}</td></tr>`).join('');
+  const n=R.fcN,base=forecastBase(FC_MAX),f=fcApply(base.slice(0,n),S.fcItems),edited=f.filter(r=>r.src==='edit').length,now=cashTotal(),last=f[n-1],debtNow=activeLoans().reduce((s,l)=>s+loanBalance(l),0);
+  const planned=f.filter(r=>r.src==='plan').length;
+  const gm=f[0].toGoals,warn=fitNote(f);
+  const rows=f.map(r=>`<tr data-act="fcMonth" data-arg="${r.m}"><td><button class="tbtn mbtn" aria-label="Изменить ${mName(r.m)}">${mLbl(r.m)}</button>${r.src==='plan'?' <span class="pill pri">план</span>':r.src==='edit'?' <span class="pill warn">своё</span>':''}${r.items.length?`<small class="muted" style="display:block">${r.items.map(x=>esc(x.name)).join(', ')}</small>`:''}${r.spent.length?`<small class="muted" style="display:block">покупка: ${r.spent.map(esc).join(', ')}</small>`:''}</td><td class="inc">${nf.format(r.inc)}</td><td>${nf.format(r.exp+r.goalSpend)}</td><td>${nf.format(r.loans)}</td><td class="${r.cash<0?'exp':''}" style="font-weight:500">${nf.format(r.cash)}</td></tr>`).join('');
   return `<div class="seg" style="background:var(--surface)">${[[6,'На 6 месяцев'],[12,'На 12 месяцев']].map(([v,t2])=>`<button data-act="fcN" data-arg="${v}" aria-pressed="${n===v}">${t2}</button>`).join('')}</div>`+
   card(`Деньги через ${n} мес.`,mName(last.m),`<div class="row"><span class="big ${last.cash<0?'exp':''}">${money(last.cash)}</span><span class="pill ${last.cash>=now?'inc':'exp'}">${sgn(last.cash-now)} к сегодня</span></div>
     <div class="cols"><div><span class="small muted">Свободно, сверх целей</span><b class="b ${last.free<0?'exp':''}">${money(last.free)}</b></div><div><span class="small muted">Долг по кредитам</span><b class="b">${money(debtNow)} → ${money(last.debt)}</b></div></div>
     ${warn}
     ${lineChart([{vals:f.map(r=>r.cash),col:'var(--primary)',fill:true},{vals:f.map(r=>r.free),col:'var(--inc)',dash:true}],f.map(r=>mShort(r.m)),{label:'Прогноз денег по месяцам'})}
     ${legend([['var(--primary)','Все деньги на конец месяца'],['var(--inc)','Свободно после целей',1]])}`)+
-  `<section class="card"><div class="card-h"><h2>По месяцам</h2><span>₸</span></div><div class="tw"><table class="rep"><tr><th>Месяц</th><th>Доходы</th><th>Расходы</th><th>Кредиты</th><th>На конец</th></tr>${rows}</table></div>
-   <div class="card-b"><div class="note">Сейчас у вас ${money(now)}. ${planned?`Месяцы с меткой «план» взяты из годового плана. `:''}${planned<n?`Где плана нет, доходы и расходы — это регулярные платежи плюс обычные траты ≈ ${money(variableSpend())} в месяц (среднее за прошлые месяцы без регулярных). `:''}Кредиты — по графику платежей. ${gm?`На цели нужно откладывать ≈ ${money(gm)} в месяц: эти деньги остаются у вас, но они уже заняты, поэтому «свободно» меньше. В месяц срока цель считается потраченной. `:''}Проценты по депозитам учтены. Прогноз за текущий месяц — с завтрашнего дня.</div></div></section>`+
+  itemsCard(base,n)+
+  `<section class="card"><div class="card-h"><h2>По месяцам</h2><span>нажмите, чтобы изменить</span></div><div class="tw"><table class="rep edt"><tr><th>Месяц</th><th>Доходы</th><th>Расходы</th><th>Кредиты</th><th>На конец</th></tr>${rows}</table></div>
+   <div class="card-b"><div class="note">Сейчас у вас ${money(now)}. ${planned?`Месяцы с меткой «план» взяты из годового плана. `:''}${edited?'Метка «своё» — суммы вписали вы. ':''}${planned+edited<n?`${planned||edited?'В остальных месяцах доходы':'Доходы'} и расходы — это регулярные платежи плюс обычные траты ≈ ${money(variableSpend())} в месяц (среднее за прошлые месяцы без регулярных). `:''}Кредиты — по графику платежей. ${gm?`На цели нужно откладывать ≈ ${money(gm)} в месяц: эти деньги остаются у вас, но они уже заняты, поэтому «свободно» меньше. В месяц срока цель считается потраченной. `:''}Проценты по депозитам учтены. Прогноз за текущий месяц — с завтрашнего дня.</div></div>${edited?`<div class="card-f">${more('Сбросить мои цифры','fcResetAll')}</div>`:''}</section>`+
   (planned?'':card('Точнее с годовым планом','',`<span>Составьте план доходов и расходов на год: прогноз будет считать по нему, а в «План-факт» вы увидите, где отклонились.</span>`,more('Составить план','planTab','year')));
 }
 
@@ -68,13 +65,14 @@ function planYearView(){
     const rows=cats.map(c=>{const a=o[c],tot=a.reduce((s,v)=>s+(+v||0),0),mn=Math.min(...a),mx=Math.max(...a);
       return `<button class="tx" data-act="planCat" data-arg="${side}|${esc(c)}">${catIcon(c)}<div class="t"><b>${esc(c)}</b><span>${mn===mx?money(mn)+' в месяц':`от ${k(mn)} до ${k(mx)} в месяц`}</span></div><div class="a ${side==='inc'?'inc':''}">${money(tot)}<small>за год</small></div></button>`}).join('');
     return listCard(title,money(sum12(o))+' за год',rows||`<div class="empty">Пока пусто</div>`,more('+ '+(side==='inc'?'Доход':'Расход'),'planAdd',side))};
-  const months=MONTHS.map((n2,i)=>{const pm=planMonth(y+'-'+pad(i+1))||{inc:0,exp:0};return `<tr><td>${n2}</td><td class="inc">${nf.format(pm.inc)}</td><td>${nf.format(pm.exp)}</td><td class="${pm.inc-pm.exp<0?'exp':''}">${nf.format(pm.inc-pm.exp)}</td></tr>`}).join('');
+  const months=MONTHS.map((n2,i)=>{const pm=planMonth(y+'-'+pad(i+1))||{inc:0,exp:0};return `<tr data-act="planMonth" data-arg="${y}-${pad(i+1)}"><td><button class="tbtn mbtn" aria-label="Изменить ${n2}">${n2} ${mi('edit',14)}</button></td><td class="inc">${nf.format(pm.inc)}</td><td>${nf.format(pm.exp)}</td><td class="${pm.inc-pm.exp<0?'exp':''}">${nf.format(pm.inc-pm.exp)}</td></tr>`}).join('');
   return nextHint+card(`План на ${y} год`,'доходы и расходы по категориям',`<div class="cols"><div><span class="small muted">Доходы</span><b class="big inc" style="font-size:22px">${money(I)}</b></div><div><span class="small muted">Расходы</span><b class="big" style="font-size:22px">${money(E)}</b></div></div>
     <div class="row"><span>Останется за год</span><b class="${sv<0?'exp':'inc'}">${sgn(sv)}</b></div>
     <div class="row small"><span class="muted">Норма сбережений по плану</span><b>${I?Math.round(sv/I*100):0}%</b></div>
-    ${loansY?`<div class="row small"><span class="muted">Платежи по кредитам за год, по графику</span><b>${money(loansY)}</b></div><div class="row small"><span class="muted">Свободно после кредитов</span><b class="${sv-loansY<0?'exp':''}">${sgn(sv-loansY)}</b></div><span class="small muted">Проценты по кредитам — часть этих платежей, поэтому в расходы плана их добавлять не нужно.</span>`:''}`)+
+    ${loansY?`<div class="row small"><span class="muted">Платежи по кредитам за год, по графику</span><b>${money(loansY)}</b></div><div class="row small"><span class="muted">Свободно после кредитов</span><b class="${sv-loansY<0?'exp':''}">${sgn(sv-loansY)}</b></div><span class="small muted">Проценты по кредитам — часть этих платежей, поэтому в расходы плана их добавлять не нужно.</span>`:''}
+    <div class="note">План можно менять в любой момент: нажмите на категорию ниже или на месяц в таблице.</div>`)+planFitCard(y)+
     list('inc','Доходы','income')+list('exp','Расходы','expense')+
-    `<section class="card"><div class="card-h"><h2>По месяцам</h2><span>₸</span></div><div class="tw"><table class="rep"><tr><th>Месяц</th><th>Доходы</th><th>Расходы</th><th>Остаток</th></tr>${months}<tr class="t"><td>Итого</td><td>${nf.format(I)}</td><td>${nf.format(E)}</td><td>${nf.format(sv)}</td></tr></table></div></section>
+    `<section class="card"><div class="card-h"><h2>По месяцам</h2><span>нажмите, чтобы изменить</span></div><div class="tw"><table class="rep edt"><tr><th>Месяц</th><th>Доходы</th><th>Расходы</th><th>Остаток</th></tr>${months}<tr class="t"><td>Итого</td><td>${nf.format(I)}</td><td>${nf.format(E)}</td><td>${nf.format(sv)}</td></tr></table></div></section>
     <div class="two"><button class="btn out" data-act="planRedo">Пересчитать по данным</button><button class="btn danger" data-act="planClear">Удалить план</button></div>`;
 }
 function openPlanCat(side,cat){
@@ -105,13 +103,13 @@ function planFactView(){
   const pi=+M.slice(5)-1,F=factMonth(M);
   const det=(side,title)=>{const o=p[side]||{},fact=side==='inc'?F.inc:F.exp,cats=[...new Set([...Object.keys(o).filter(c=>o[c][pi]),...Object.keys(fact)])].sort((a,b)=>(fact[b]||0)-(fact[a]||0));
     return cats.length?`<div class="grp"><span>${title}</span><span>факт / план</span></div>`+cats.map(c=>{const pl=o[c]?+o[c][pi]||0:0,fa=fact[c]||0,x=pl?fa/pl:1,bad=side==='exp'?fa>pl*1.05:fa<pl*.95;
-      return `<div class="tx" style="align-items:flex-start;cursor:default">${catIcon(c,true)}<div class="t" style="gap:5px"><div class="row"><b>${esc(c)}</b><span class="small ${pl?bad?(side==='exp'?'exp':'warn'):'muted':'warn'}">${pl?(side==='exp'?(fa>pl?'больше на '+money(fa-pl):'осталось '+money(pl-fa)):(fa>=pl?'выполнено':'не хватает '+money(pl-fa))):'вне плана'}</span></div>${pl?`<div class="bar"><i class="${side==='inc'?'inc':x>1.05?'exp':x>.9?'warn':''}" style="width:${Math.min(100,x*100)}%"></i></div>`:''}<div class="row small muted"><span>${money(fa)}</span><span>${pl?'план '+money(pl):''}</span></div></div></div>`}).join(''):''};
+      return `<div class="tx" role="button" style="align-items:flex-start" data-act="planCat" data-arg="${side}|${esc(c)}">${catIcon(c,true)}<div class="t" style="gap:5px"><div class="row"><b>${esc(c)}</b><span class="small ${pl?bad?(side==='exp'?'exp':'warn'):'muted':'warn'}">${pl?(side==='exp'?(fa>pl?'больше на '+money(fa-pl):'осталось '+money(pl-fa)):(fa>=pl?'выполнено':'не хватает '+money(pl-fa))):'вне плана'}</span></div>${pl?`<div class="bar"><i class="${side==='inc'?'inc':x>1.05?'exp':x>.9?'warn':''}" style="width:${Math.min(100,x*100)}%"></i></div>`:''}<div class="row small muted"><span>${money(fa)}</span><span>${pl?'план '+money(pl):''}</span></div></div></div>`}).join(''):''};
   return card(y===cy?'С начала года':`Итоги ${y} года`,`${MONTHS[+ms[0].slice(5)-1].toLowerCase()} — ${MONTHS[+ms[ms.length-1].slice(5)-1].toLowerCase()}`,`<div class="cols"><div><span class="small muted">Доходы: ${pct(tot.fi,tot.pi)} плана</span><b class="b inc">${money(tot.fi)}</b><span class="small muted">план ${money(tot.pi)}</span></div><div><span class="small muted">Расходы: ${pct(tot.fe,tot.pe)} плана</span><b class="b ${tot.fe>tot.pe?'exp':''}">${money(tot.fe)}</b><span class="small muted">план ${money(tot.pe)}</span></div></div>
     <div class="row"><span>Отложено</span><b class="${tot.fi-tot.fe>=tot.pi-tot.pe?'inc':'exp'}">${sgn(tot.fi-tot.fe)} <span class="small muted">план ${sgn(tot.pi-tot.pe)}</span></b></div>
     ${ms[0]>y+'-01'?`<span class="small muted">Учёт начат ${mIn(ms[0])}: более ранние месяцы не сравниваются.</span>`:''}${y===cy?'<span class="small muted">Текущий месяц ещё идёт: его план учтён целиком, поэтому расходы сейчас кажутся ниже плана.</span>':''}`)+
   `<section class="card"><div class="card-h"><h2>По месяцам</h2><span>факт, под ним план</span></div><div class="tw"><table class="rep pf"><tr><th>Мес.</th><th>Доходы</th><th>Расходы</th><th>Остаток к плану</th></tr>${rows}</table></div></section>`+
   `<section class="card"><div class="card-h"><h2>${mName(M)}</h2><span>по категориям</span></div><div class="card-b" style="padding-bottom:4px"><div class="chips">${ms.map(m=>`<button class="chip" data-act="pfM" data-arg="${m}" aria-pressed="${m===M}">${mShort(m)}</button>`).join('')}</div></div><div class="list">${det('inc','Доходы')}${det('exp','Расходы')}</div></section>`+
-  `<div class="note">Расходы — как в отчёте «Прибыль/убыток»: покупки по категориям, без платежей по кредитам и переводов между счетами.</div>`;
+  `<div class="note">Расходы — как в отчёте «Прибыль/убыток»: покупки по категориям, без платежей по кредитам и переводов между счетами. Нажмите на категорию, чтобы изменить её план.</div>`;
 }
 
 // ---------- кредиты: когда закроются, что гасить досрочно, график ----------
@@ -268,7 +266,7 @@ Object.assign(ACT,{
     sheet(`<h3>${side==='inc'?'Доход':'Расход'} в план</h3><div class="catgrid">${L.map(c=>`<button data-act="planCat" data-arg="${side}|${esc(c)}">${catIcon(c)}<span>${esc(c)}</span></button>`).join('')}</div>`,'Категория плана')},
   planAll:()=>{const v=val('pc-all');for(let i=0;i<12;i++){const e=document.getElementById('pc-'+i);if(e)e.value=v}},
   planCatSave:a=>{const [side,c]=planArg(a),arr=Array.from({length:12},(_,i)=>Math.round(calc(val('pc-'+i))||0));const p=planEnsure(R.planY);p[side]=p[side]||{};
-    if(arr.some(v=>v))p[side][c]=arr;else delete p[side][c];save();closeSheet();render();toast(`«${c}»: ${money(arr.reduce((s,v)=>s+v,0))} за год`)},
+    if(arr.some(v=>v))p[side][c]=arr;else delete p[side][c];save();closeSheet();render();toast(`«${c}»: ${money(arr.reduce((s,v)=>s+v,0))} за год. ${fcShort()}`)},
   planCatDel:a=>{const [side,c]=planArg(a);delete planEnsure(R.planY)[side][c];save();closeSheet();render();toast(`«${c}» убрана из плана`)},
   loanSched:a=>openSched(a), loanSchedAll:a=>openSched(a,true),
   qaType:a=>{R.qaAmt=val('qa-amt')||'';R.qt=a;R.qa=null;render()},

@@ -237,15 +237,28 @@ const LOAN_SCHEMES={annuity:'Аннуитет',diff:'Дифференциров�
 const DEFAULT_SCHEME={credit:'annuity',mortgage:'annuity',auto:'annuity',installment:'equal',micro:'bullet'};
 const schemeOf=l=>l.scheme||DEFAULT_SCHEME[l.kind]||'annuity';
 function lastPayDate(l){const d=S.ops.filter(o=>o.type==='loan'&&o.loan===l.id).map(o=>o.date).sort().pop();return d||l.date||TODAY_ISO}
+// Платежи по кредиту по месяцам. l.ex['YYYY-MM'] = {date, amount, acc, skip} — правка одного платежа.
+// Операция платежа помнит, за какой срок она внесена (o.dueDate): оплата заранее или с опозданием закрывает нужный месяц
+function loanPaid(l,m){return S.ops.some(o=>o.type==='loan'&&o.loan===l.id&&!o.early&&(o.dueDate||o.date).slice(0,7)===m)}
+function loanOcc(l,max=600){ // предстоящие неоплаченные платежи, с сегодняшнего дня
+  const out=[],ex=l.ex||{},paid=new Set(S.ops.filter(o=>o.type==='loan'&&o.loan===l.id&&!o.early).map(o=>(o.dueDate||o.date).slice(0,7)));
+  for(let i=0,m=prevM(curM);out.length<max&&i<640;i++,m=nextM(m)){
+    const e=ex[m]||{};if(e.skip||paid.has(m)||(!i&&!e.date)) continue;
+    const due=dayIn(m,l.day),date=e.date||due;
+    if(date<TODAY_ISO||(l.date&&due<=l.date)) continue;
+    out.push({due,date,amount:e.amount,acc:e.acc});
+  }
+  return out;
+}
 function loanNext(l){ // следующий платёж: сумма, из неё проценты, дата
   const bal=loanBalance(l); if(bal<=0) return {amount:0,interest:0,date:null};
   const sc=schemeOf(l), r=l.rate/1200;
   if(sc==='bullet'){const days=Math.max(0,Math.round((new Date(l.endDate)-new Date(lastPayDate(l)))/864e5));const int=Math.round(bal*l.rate/36500*days);return {amount:bal+int,interest:int,date:l.endDate}}
-  const date=nextDate(l.day);
-  if(sc==='equal') return {amount:Math.min(l.payment,bal),interest:0,date};
-  const int=Math.round(bal*r);
-  if(sc==='diff') return {amount:Math.round(Math.min(l.bodyPart,bal)+int),interest:int,date};
-  return {amount:Math.min(l.payment,bal+int),interest:int,date};
+  const oc=loanOcc(l,1)[0]||{date:nextDate(l.day)},{date,due,acc:payAcc}=oc,int=sc==='equal'?0:Math.round(bal*r);
+  if(oc.amount) return {amount:Math.min(oc.amount,bal+int),interest:Math.min(int,oc.amount),date,due,payAcc};
+  if(sc==='equal') return {amount:Math.min(l.payment,bal),interest:0,date,due,payAcc};
+  if(sc==='diff') return {amount:Math.round(Math.min(l.bodyPart,bal)+int),interest:int,date,due,payAcc};
+  return {amount:Math.min(l.payment,bal+int),interest:int,date,due,payAcc};
 }
 const loanInterestNow = l => loanNext(l).interest;
 function loanPlan(l){ // сколько платежей осталось, переплата, дата окончания
@@ -256,10 +269,10 @@ function loanPlan(l){ // сколько платежей осталось, пе�
   if(sc==='diff'){while(b>0.5&&n<600){int+=b*r;b-=Math.min(l.bodyPart,b);n++}}
   else if(sc==='equal'){n=Math.ceil(bal/l.payment)}
   else {const a=amortize(bal,l.rate,l.payment);n=a.n;int=a.interest}
-  const d0=new Date(nextDate(l.day)); const end=n===Infinity?null:iso(new Date(d0.getFullYear(),d0.getMonth()+n-1,l.day));
+  const end=n===Infinity?null:loanOcc(l,n).pop()?.due||null;
   return {n,interest:Math.round(int),end};
 }
-const monthlyLoanPay=l=>loanBalance(l)<=0||schemeOf(l)==='bullet'?0:loanNext(l).amount;
+const monthlyLoanPay=l=>loanBalance(l)<=0||schemeOf(l)==='bullet'?0:loanNext({...l,ex:null}).amount;
 const monthlyLoansTotal=()=>activeLoans().reduce((s,l)=>s+monthlyLoanPay(l),0);
 // Архив: кредит закрыт (остаток 0) или убран в архив вручную; счёт в архиве скрыт из списков, но его операции остаются
 const loanArchived=l=>!!l.archived||loanBalance(l)<=0;
@@ -330,31 +343,32 @@ function remainingRecurring(m){
   if(m!==curM) return {inc:0,out:0,items:[]};
   let inc=0,out=0; const items=[];
   const eom=iso(new Date(TODAY.getFullYear(),TODAY.getMonth()+1,0)), tmr=iso(new Date(TODAY.getTime()+864e5));
-  for(const r of S.recurring) for(const d of recDues(r,tmr,eom)){ if(r.type==='income') inc+=r.amount; else out+=r.amount; items.push({...r,day:+d.slice(8)}) }
+  for(const r of S.recurring) for(const x of recOcc(r,tmr,eom)){ if(recPaid(r,x.due)) continue; if(r.type==='income') inc+=x.amount; else out+=x.amount; items.push({...r,amount:x.amount,day:+x.date.slice(8)}) }
   for(const l of activeLoans()){ const x=loanNext(l); if(x.date&&ym(x.date)===curM&&x.date>TODAY_ISO){out+=x.amount;items.push({name:l.name,amount:x.amount,type:'expense',day:+x.date.slice(8)})} }
   return {inc,out,items};
 }
 function avgMonthlyOut(){const ms=[prevM(curM),prevM(prevM(curM)),prevM(prevM(prevM(curM)))];return ms.reduce((s,m)=>{const x=summary(m);return s+x.expense+x.loanPay},0)/ms.length}
 const cushionTarget=()=>Math.round(avgMonthlyOut()*(S.cushionMonths||3)/10000)*10000;
 const depositTotal=()=>S.accounts.filter(a=>a.kind==='deposit').reduce((s,a)=>s+toKZT(accBalance(a),a),0);
-function nextDate(day){let d=new Date(TODAY.getFullYear(),TODAY.getMonth(),day); if(d<=TODAY) d=new Date(TODAY.getFullYear(),TODAY.getMonth()+1,day); return iso(d)}
+function dayIn(m,day){const [y,mo]=m.split('-').map(Number);return m+'-'+pad(Math.min(day||1,new Date(y,mo,0).getDate()))} // число месяца; 31-е в коротком месяце — последний день
+function nextDate(day){const d=dayIn(curM,day);return d>TODAY_ISO?d:dayIn(nextM(curM),day)}
 // Напоминания: ближайшие и просроченные платежи. acc — с какого счёта, time — во сколько
 function upcoming(){
   const list=[];
   for(const l of activeLoans()){
     const x=loanNext(l); if(!x.date) continue;
-    const base={name:l.name,amount:x.amount,kind:'loan',loan:l.id,acc:l.acc,time:l.time||'10:00'};
-    if(schemeOf(l)!=='bullet'){const due=curM+'-'+pad(l.day),paid=S.ops.some(o=>o.type==='loan'&&o.loan===l.id&&!o.early&&ym(o.date)===curM);
-      if(due<TODAY_ISO&&!paid&&(!l.date||l.date<due)) list.push({...base,date:due,overdue:true})}
-    list.push({...base,date:x.date,overdue:x.date<TODAY_ISO});
+    const base={name:l.name,amount:x.amount,kind:'loan',loan:l.id,acc:l.acc,time:l.time||'10:00',int:x.interest};
+    if(schemeOf(l)!=='bullet') for(const m of [prevM(curM),curM]){const e=(l.ex||{})[m]||{},due=dayIn(m,l.day),date=e.date||due;
+      if(date<TODAY_ISO&&(m===curM||e.date)&&!e.skip&&!loanPaid(l,m)&&(!l.date||l.date<due)) list.push({...base,date,due,amount:e.amount||loanNext({...l,ex:null}).amount,acc:e.acc||l.acc,moved:!!e.date,overdue:true})}
+    list.push({...base,date:x.date,due:x.due||x.date,acc:x.payAcc||l.acc,moved:!!x.due&&x.due!==x.date,overdue:x.date<TODAY_ISO});
   }
-  for(const a of liveAccs(a=>a.kind==='credit')) if(accBalance(a)<0) list.push({date:nextDate(a.dueDay),name:a.name+': погасить без процентов',amount:-accBalance(a),kind:'card',card:a.id,acc:null,time:null});
+  for(const a of liveAccs(a=>a.kind==='credit')) if(accBalance(a)<0&&a.remSkip!==nextDate(a.dueDay)) list.push({date:nextDate(a.dueDay),name:a.name+': погасить без процентов',amount:-accBalance(a),kind:'card',card:a.id,acc:null,time:null});
   for(const r of S.recurring){
-    const base={name:r.name,amount:r.amount,kind:r.type==='income'?'income':'rec',auto:r.auto,rid:r.id,acc:r.acc,time:r.time||'09:00',freq:recLabel(r)};
-    const past=recDues(r,iso(new Date(TODAY.getTime()-400*864e5)),iso(new Date(TODAY.getTime()-864e5))).pop();
-    if(past&&!r.auto&&past>=(r.created||'')&&!recPaid(r,past)&&recPeriod(r,past)===recPeriod(r,TODAY_ISO)) list.push({...base,date:past,overdue:true});
-    const next=recDues(r,TODAY_ISO,iso(new Date(TODAY.getTime()+800*864e5))).find(d=>!recPaid(r,d)||recPeriod(r,d)!==recPeriod(r,TODAY_ISO));
-    if(next) list.push({...base,date:next,paid:recPaid(r,TODAY_ISO)&&recPeriod(r,next)!==recPeriod(r,TODAY_ISO)});
+    const base={name:r.name,amount:r.amount,kind:r.type==='income'?'income':'rec',auto:r.auto,rid:r.id,acc:r.acc,cur:acc(r.acc)?.cur,time:r.time||'09:00',freq:recLabel(r)};
+    for(const x of recOcc(r,addDays(TODAY_ISO,-400),addDays(TODAY_ISO,-1)))
+      if((!r.auto||x.moved)&&x.due>=(r.created||'')&&(x.moved||recPeriod(r,x.due)===recPeriod(r,TODAY_ISO))&&!recPaid(r,x.due)) list.push({...base,...x,overdue:true});
+    const next=recOcc(r,TODAY_ISO,addDays(TODAY_ISO,800)).find(x=>!recPaid(r,x.due));
+    if(next) list.push({...base,...next,paid:recPaid(r,TODAY_ISO)&&recPeriod(r,next.due)!==recPeriod(r,TODAY_ISO)});
   }
 
   for(const d of S.debts){const b=debtBalance(d); if(b>0&&!d.archived) list.push({date:d.due,name:(d.dir==='owe'?'Вернуть: ':'Вернёт: ')+d.person,amount:b,cur:d.cur,kind:d.dir,debt:d.id,acc:null,time:null,overdue:d.due<TODAY_ISO})}
@@ -370,7 +384,7 @@ function amortize(balance,rateY,payment){
 
 // ================= actions (создание операций) =================
 function addOp(o){ S.ops.push({id:uid(),date:TODAY_ISO,time:nowHM(),...o}); save() }
-function payLoan(loanId,amount,interest,accId,date,early){ addOp({type:'loan',loan:loanId,amount,interest,acc:accId,date,...(early?{early:true}:{})}) }
+function payLoan(loanId,amount,interest,accId,date,early,dueDate){ addOp({type:'loan',loan:loanId,amount,interest,acc:accId,date,...(early?{early:true}:dueDate?{dueDate}:{})}) }
 // Досрочное погашение: банк либо сокращает срок (платёж тот же), либо уменьшает платёж (срок тот же)
 function earlyPreview(l,extra,mode){
   const bal=loanBalance(l),sc=schemeOf(l),before=loanPlan(l),nb=Math.max(0,bal-extra);
@@ -505,6 +519,7 @@ function solveLoan(f){
   if(!known(rate)){rate=0;notes.push('ставка не указана: считаю без процентов')}
   const am=amortize(balance,rate,payment);
   if(am.n===Infinity) return {ok:false,msg:'С такой ставкой платёж не покрывает проценты. Проверьте цифры.'};
+  if(known(monthsLeft)&&Math.abs(am.n-monthsLeft)>1) notes.push(`по этим цифрам выходит ${am.n} платежей, а не ${monthsLeft}: проверьте ставку и остаток или оставьте ставку пустой, тогда посчитаю её по сроку`);
   return {ok:true,balance,rate,monthsLeft:am.n,interest:am.interest,notes};
 }
 // Досчитать действующий кредит с учётом схемы погашения
@@ -552,10 +567,18 @@ function recDues(r,fromIso,toIso){ // все даты платежа в инте
   return out;
 }
 function recPeriod(r,d){const f=freqOf(r);if(f==='week'){const x=new Date(d);x.setDate(x.getDate()-(x.getDay()+6)%7);return iso(x)}if(f==='month')return d.slice(0,7);if(f==='quarter')return d.slice(0,4)+'Q'+Math.floor((+d.slice(5,7)-1)/3);return d.slice(0,4)}
+// Платежи с учётом правок одного раза: r.ex[период] = {due, date, amount, acc, skip}
+function recOcc(r,from,to){
+  const ex=r.ex||{},out=[],seen={};
+  const put=(due,e)=>{const date=e.date||due;seen[due]=1;if(!e.skip&&date>=from&&date<=to)out.push({due,date,amount:e.amount||r.amount,acc:e.acc||r.acc,moved:!!e.date})};
+  for(const due of recDues(r,from,to)) put(due,ex[recPeriod(r,due)]||{});
+  for(const e of Object.values(ex)) if(e.date&&!seen[e.due]) put(e.due,e);
+  return out.sort((a,b)=>a.date.localeCompare(b.date));
+}
 function recPaid(r,due){ // due — дата платежа или месяц YYYY-MM
   if(!due) due=recDues(r,iso(new Date(TODAY.getTime()-400*864e5)),TODAY_ISO).pop()||TODAY_ISO; if(due.length===7) due=due+'-'+pad(Math.min(r.day||1,28));
   const per=recPeriod(r,due);
-  return S.ops.some(o=>recPeriod(r,o.date)===per&&(o.rec===r.id||(!o.rec&&o.type===r.type&&(o.note===r.name||(o.cat===r.cat&&o.amount===r.amount&&o.acc===r.acc)))));
+  return S.ops.some(o=>o.rec===r.id&&o.dueDate?recPeriod(r,o.dueDate)===per:recPeriod(r,o.date)===per&&(o.rec===r.id||(!o.rec&&o.type===r.type&&(o.note===r.name||(o.cat===r.cat&&o.amount===r.amount&&o.acc===r.acc)))));
 }
 const recLabel=r=>{const f=freqOf(r);if(f==='week')return 'каждый '+WDAYS[(r.wday||1)-1].toLowerCase();if(f==='month')return 'каждый месяц '+r.day+'-го';const mn=MONTHS_G[(r.month||1)-1];return (f==='year'?'раз в год ':'раз в квартал с ')+r.day+' '+mn};
 // Автозапись: всё, что с флагом «авто» и наступило с прошлого запуска, записывается само
@@ -565,7 +588,7 @@ const recLabel=r=>{const f=freqOf(r);if(f==='week')return 'каждый '+WDAYS[
 function addAuto(o){S.ops.push({id:uid(),date:TODAY_ISO,time:nowHM(),...o});S.autoNew=1;save(true)}
 function autoRange(from,to,dry){
   const done=[], start=addDays(from,1);
-  for(const r of S.recurring) if(r.auto) for(const d of recDues(r,start,to)) if(!recPaid(r,d)){if(!dry)addAuto({type:r.type,amount:r.amount,cat:r.cat,acc:r.acc,date:d,time:r.time||'09:00',note:r.name,rec:r.id});done.push({name:r.name,date:d,amount:r.amount,type:r.type,cur:acc(r.acc)?.cur})}
+  for(const r of S.recurring) if(r.auto) for(const x of recOcc(r,start,to)) if(!recPaid(r,x.due)){if(!dry)addAuto({type:r.type,amount:x.amount,cat:r.cat,acc:x.acc,date:x.date,time:r.time||'09:00',note:r.name,rec:r.id,dueDate:x.due});done.push({name:r.name,date:x.date,amount:x.amount,type:r.type,cur:acc(x.acc)?.cur})}
   // Капитализация депозитов: в последний день месяца проценты зачисляются на депозит
   for(let d=pdate(start);iso(d)<=to;d.setDate(d.getDate()+1)){
     const nx=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1); if(nx.getDate()!==1) continue;
@@ -603,17 +626,16 @@ function loanSchedule(l){
   const bal=loanBalance(l),sc=schemeOf(l),r=l.rate/1200,rows=[];
   if(bal<=0) return rows;
   if(sc==='bullet'){const x=loanNext(l);rows.push({date:l.endDate,pay:x.amount,int:x.interest,body:bal,bal:0});return rows}
-  let d0=pdate(nextDate(l.day));
-  const paidThis=S.ops.some(o=>o.type==='loan'&&o.loan===l.id&&!o.early&&ym(o.date)===curM);
-  if(paidThis&&iso(d0).slice(0,7)===curM) d0=new Date(d0.getFullYear(),d0.getMonth()+1,1);
   let b=bal;
-  for(let i=0;b>0.5&&i<600;i++){
-    const y=d0.getFullYear(),mo=d0.getMonth()+i,date=iso(new Date(y,mo,Math.min(l.day||1,new Date(y,mo+1,0).getDate())));
+  for(const oc of loanOcc(l)){
+    if(b<=0.5) break;
     const int=sc==='equal'?0:b*r;let body;
-    if(sc==='equal') body=Math.min(l.payment||b,b);
+    if(oc.amount) body=Math.min(oc.amount-int,b);
+    else if(sc==='equal') body=Math.min(l.payment||b,b);
     else if(sc==='diff') body=Math.min(l.bodyPart||b,b);
-    else {body=Math.min((l.payment||0)-int,b);if(body<=0){rows.never=true;break}}
-    b-=body;rows.push({date,pay:Math.round(body+int),int:Math.round(int),body:Math.round(body),bal:Math.max(0,Math.round(b))});
+    else {body=Math.min((l.payment||0)-int,b);if(body<=0){rows.never=true;break}
+      if(b-body<=Math.max(1,l.payment*.005)) body=b} // копеечный хвост от округлений — в последний платёж
+    b-=body;rows.push({date:oc.date,due:oc.due,pay:Math.round(body+int),int:Math.round(int),body:Math.round(body),bal:Math.max(0,Math.round(b))});
   }
   return rows;
 }
@@ -655,7 +677,18 @@ function variableSpend(){
   const rec=S.recurring.filter(r=>r.type==='expense').reduce((s,r)=>s+recMonthly(r),0);
   return Math.max(0,avg-rec);
 }
-function forecast(n=12){
+// S.fcEdit['YYYY-MM'] = {inc, exp} — суммы месяца, вписанные вручную (действуют, если на месяц нет годового плана)
+// S.fcItems = [{id,type,name,amount,rep:'once'|'month',m,till,on}] — задуманные покупки и доходы: «смогу или нет»
+const fcItemIn=(x,m)=>x.rep==='month'?m>=x.m&&(!x.till||m<=x.till):m===x.m;
+function fcApply(rows,items){let c=0;return rows.map(r=>{const L=(items||[]).filter(x=>x.on!==false&&fcItemIn(x,r.m)),sum=t=>L.filter(x=>x.type===t).reduce((s,x)=>s+x.amount,0),i=sum('income'),e=sum('expense');
+  c+=i-e;return {...r,inc:r.inc+i,exp:r.exp+e,net:r.net+i-e,cash:r.cash+c,free:r.free+c,items:L}})}
+const forecast=(n=12)=>fcApply(forecastBase(n),S.fcItems);
+// Хватит ли денег: самый низкий остаток, и сколько не хватает в месяц до этого момента
+function fcFit(rows){
+  const low=rows.reduce((a,r)=>r.cash<a.cash?r:a,rows[0]),lowF=rows.reduce((a,r)=>r.free<a.free?r:a,rows[0]);
+  return {low,lowF,state:low.cash<0?'no':lowF.free<0?'goals':'yes',cut:Math.max(0,...rows.map((r,i)=>-r.cash/(i+1)))};
+}
+function forecastBase(n=12){
   const rows=[],sched=activeLoans().map(l=>({l,rows:loanSchedule(l)})),vs=variableSpend();
   const goals=S.goals.filter(g=>!g.auto&&g.deadline>TODAY_ISO);
   let cash=cashTotal(),reserved=S.goals.filter(g=>!g.auto).reduce((s,g)=>s+g.saved*rate(goalCur(g)),0);
@@ -665,13 +698,13 @@ function forecast(n=12){
   for(let i=0;i<n;i++){
     const m=mAddM(curM,i),from=i?m+'-01':addDays(TODAY_ISO,1),to=m+'-'+pad(dimOf(m)),frac=i?1:Math.max(0,(dimOf(m)-TODAY.getDate())/dimOf(m));
     let recI=0,recE=0;
-    for(const r of S.recurring) for(const d of recDues(r,from,to)){const v=toKZT(r.amount,acc(r.acc));r.type==='income'?recI+=v:recE+=v}
-    const plan=planMonth(m);let inc,exp,src;
+    for(const r of S.recurring) for(const x of recOcc(r,from,to)){if(i<2&&recPaid(r,x.due))continue;const v=toKZT(x.amount,acc(x.acc));r.type==='income'?recI+=v:recE+=v}
+    const plan=planMonth(m),ed=(S.fcEdit||{})[m];let inc,exp,src;
     if(plan){inc=i?plan.inc:Math.max(0,plan.inc-mtd.income);exp=i?plan.exp:Math.max(0,plan.exp-mtd.expense);src='plan'}
-    else{inc=recI;exp=recE+vs*frac;src='habit'}
-    const depInt=depRate.reduce((s,{a})=>s+toKZT(accBalance(a),a)*a.rate/1200,0)*frac;
+    else{inc=recI;exp=recE+vs*frac;src='habit';if(ed){inc=ed.inc??inc;exp=ed.exp??exp;src='edit'}}
+    const depInt=src==='edit'&&ed.inc!==undefined?0:depRate.reduce((s,{a})=>s+toKZT(accBalance(a),a)*a.rate/1200,0)*frac;
     let loans=0,debt=0;
-    for(const x of sched){loans+=x.rows.filter(r=>r.date>=from&&r.date<=to).reduce((s,r)=>s+r.pay,0);const last=x.rows.filter(r=>r.date<=to).pop();debt+=last?last.bal:loanBalance(x.l)}
+    for(const x of sched){loans+=x.rows.filter(r=>(!i||r.date>=from)&&r.date<=to).reduce((s,r)=>s+r.pay,0);const last=x.rows.filter(r=>r.date<=to).pop();debt+=last?last.bal:loanBalance(x.l)}
     // цели: каждый месяц откладываем нужную долю; в месяц срока цель считается потраченной на то, ради чего копили
     let toGoals=0,goalSpend=0;const spent=[];
     for(const g of goals){if(gSaved[g.id]===null)continue;const v=rate(goalCur(g));

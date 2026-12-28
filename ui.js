@@ -124,15 +124,6 @@ function accRow(a){
   return `<button class="tx" data-act="accMenu" data-arg="${a.id}">${roundIcon(sym,col)}<div class="t"><b>${esc(a.name)}</b><span>${kind}</span></div><div class="a ${b<0?'exp':''}">${money(b,a.cur)}${a.cur!=='KZT'?`<small>≈ ${money(toKZT(b,a))}</small>`:''}</div></button>`;
 }
 const REM_COL={loan:'var(--loan)',card:'var(--exp)',rec:'var(--tr)',income:'var(--inc)',owe:'var(--exp)',owed:'var(--inc)'};
-function remRow(u){
-  const d=new Date(u.date), days=Math.round((d-TODAY)/864e5), a=u.acc&&acc(u.acc);
-  const paidNow=u.rid&&u.paid&&ym(u.date)!==curM;
-  const btn=u.rep?'':u.loan?more(schemeOf(S.loans.find(l=>l.id===u.loan))==='bullet'?'Вернуть':'Оплатить','payLoan',u.loan):u.card?more('Погасить','payCard',u.card):u.debt?more(u.kind==='owe'?'Вернуть':'Получить','settle',u.debt):u.rid&&!paidNow?more(u.kind==='income'?'Получил':'Оплатить','recPay',u.rid+'|'+u.date):'';
-  const when=u.overdue?`<b class="exp">просрочено с ${fmtDate(u.date)}</b>`:`${fmtDate(u.date)}${u.time?' в '+u.time:''} · ${days===0?'сегодня':days===1?'завтра':'через '+days+' дн.'}`;
-  const from=(u.freq?u.freq+' · ':'')+(a?`${u.kind==='income'?'на':'с'} «${esc(a.name)}»`:u.card?'с какой карты — выберете':u.debt?'счёт выберете при возврате':'');
-  const main=`${roundIcon(d.getDate(),u.overdue?'var(--exp)':REM_COL[u.kind]||'#78909C')}<div class="t"><b>${esc(u.name)}</b><span>${when}${u.auto?' · авто':''}${paidNow?' · за этот месяц оплачено ✓':''}</span>${from?`<span>${from}</span>`:''}</div>`;
-  return `<div class="tx">${u.rid?`<button class="txmain" data-act="recEdit" data-arg="${u.rid}" aria-label="Изменить «${esc(u.name)}»">${main}</button>`:main}<div class="a ${u.kind==='owed'||u.kind==='income'?'inc':''}">${money(u.amount,u.cur)}${btn?`<small>${btn.replace('class="tbtn"','class="tbtn" style="padding:4px 0"')}</small>`:''}</div></div>`;
-}
 // ---------- MAIN: operations ----------
 // ---------- фильтры операций (как в Bluecoins) ----------
 // условия отбора; вид списка (группировка, строки, переключатели) хранится отдельно и не сбрасывается вместе с ними
@@ -234,8 +225,8 @@ function remList(F){
   const [from,to]=presetRange(F),base=upcoming(),L=[...base],end=to>='9999'?addDays(TODAY_ISO,365):to;
   if(F.every||from>TODAY_ISO) for(const u of base){
     if(u.overdue) continue;
-    if(u.rid){const r=S.recurring.find(x=>x.id===u.rid);for(const d of recDues(r,addDays(u.date,1),end))L.push({...u,date:d,paid:false,rep:true})}
-    if(u.loan) for(const x of loanSchedule(S.loans.find(l=>l.id===u.loan))) if(x.date>u.date&&x.date<=end) L.push({...u,date:x.date,amount:x.pay,rep:true});
+    if(u.rid){const r=S.recurring.find(x=>x.id===u.rid);for(const x of recOcc(r,TODAY_ISO,end))if(x.due>u.due&&!recPaid(r,x.due))L.push({...u,...x,paid:false,rep:true})}
+    if(u.loan) for(const x of loanSchedule(S.loans.find(l=>l.id===u.loan))) if((x.due||x.date)>u.due&&x.date<=end) L.push({...u,date:x.date,due:x.due||x.date,amount:x.pay,int:x.int,rep:true});
   }
   const q=F.q.trim().toLowerCase();
   return L.filter(u=>{
@@ -257,14 +248,7 @@ function remPage(){
   return fNote('rem')+`<div class="monthbar pbar"><button class="plbl" data-act="openFilter" data-arg="range">${mi('calendar_month',18)} ${esc(f<='0000'?'Все':F.preset==='custom'?rangeLabel(f,t):REM_PRESETS[F.preset])}</button></div>`+
     (F.showTotal?`<div class="row small" style="padding:0 8px"><span class="muted">Платежей: ${all.length}</span><span><b class="exp">${sgn(-outSum)}</b>${inSum?` · <b class="inc">${sgn(inSum)}</b>`:''}</span></div>`:'')+
     (all.length?`<section class="card"><div class="list">${listHtml}</div></section>`:`<section class="card"><div class="empty">Нет платежей по этому фильтру</div></section>`)+
-    `<button class="btn out" data-act="recNew">+ Регулярный платёж или доход</button><div class="note">Обязательные платежи: <b>${money(monthly)}</b> в месяц. Под каждым платежом видно, с какого счёта он спишется и во сколько. Нажмите на регулярный платёж, чтобы изменить его.</div>`;
-}
-function openRecPay(arg){
-  const [id,date]=arg.split('|'),r=S.recurring.find(x=>x.id===id),inc=r.type==='income';
-  sheet(`<h3>${inc?'Получил':'Оплатить'}: ${esc(r.name)}</h3><span class="small muted">По плану ${fmtDate(date)} в ${r.time||'09:00'}, ${inc?'на':'с'} «${esc(acc(r.acc)?.name||'')}». Можно изменить.</span>
-    ${numFld('rp-a','Сумма, ₸',r.amount)}${accSelect('rp-acc',r.acc,a=>a.kind!=='deposit',inc?'На какой счёт':'С какого счёта')}
-    <div class="two">${dateFld('rp-d','Дата',date<TODAY_ISO?date:TODAY_ISO)}${timeFld('rp-t')}</div>
-    <p id="serr" class="err" style="padding:0" hidden></p><button class="btn" style="background:var(--${inc?'inc':'loan'});color:#fff" data-act="doRecPay" data-arg="${id}">${inc?'Записать доход':'Оплатить'}</button>`,'Регулярный платёж');
+    `<button class="btn out" data-act="recNew">+ Регулярный платёж или доход</button><div class="note">Обязательные платежи: <b>${money(monthly)}</b> в месяц. Под каждым платежом видно, с какого счёта он спишется и во сколько. Нажмите на платёж, чтобы открыть его: оплатить, перенести, изменить или удалить.</div>`;
 }
 // ---------- ACCOUNTS ----------
 function accountsPage(){
@@ -324,7 +308,7 @@ function debtsPage(){
     return filt+`<button class="btn" data-act="addLoan">+ Добавить кредит</button>`+card('Все кредиты',act.length+' активных',`<div class="big">${money(tot)}</div><div class="row small"><span class="muted">Платежи в месяц</span><b>${money(monthly)}</b></div><div class="row small"><span class="muted">Долговая нагрузка</span><span class="pill ${dti<30?'inc':dti<45?'warn':'exp'}">${Math.round(dti)}% · ${dti<30?'норма':dti<45?'внимание':'опасно'}</span></div>`)+loansExtra()+
     act.map(l=>{const bal=loanBalance(l),sc=schemeOf(l);
       const pl=loanPlan(l),nx=loanNext(l),paidInt=S.ops.filter(o=>o.loan===l.id&&o.type==='loan').reduce((s,o)=>s+(o.interest||0),0);
-      const paidThisMonth=sc!=='bullet'&&S.ops.some(o=>o.type==='loan'&&o.loan===l.id&&!o.early&&ym(o.date)===curM);
+      const paidThisMonth=sc!=='bullet'&&loanPaid(l,curM);
       const overdue=sc==='bullet'&&l.endDate<TODAY_ISO;
       const rateTxt=sc==='equal'?'без процентов':sc==='bullet'?`${Math.round(l.rate/365*100)/100}% в день`:l.rate+'% годовых';
       return card(esc(l.name),`${LOAN_KINDS[l.kind]||'Кредит'} · ${LOAN_SCHEMES[sc].toLowerCase()} · ${rateTxt}`,`<div class="row"><div><span class="small muted">Остаток долга</span><div class="big" style="font-size:24px">${money(bal)}</div></div>${overdue?'<span class="pill exp">просрочен</span>':paidThisMonth?'<span class="pill inc">в этом месяце оплачен</span>':`<span class="pill warn">${sc==='bullet'?'вернуть':'платёж'} ${fmtDate(nx.date)}</span>`}</div>
@@ -332,7 +316,7 @@ function debtsPage(){
         <div class="row small"><span class="muted">${sc==='bullet'?'Вернуть одним платежом':'Следующий платёж, '+l.day+'-го'}</span><b>${money(nx.amount)} · ${esc(acc(l.acc)?.name||'')}</b></div>
         ${sc==='equal'?'':`<div class="row small"><span class="muted">Из него проценты</span><b class="exp">${money(nx.interest)}</b></div>`}
         ${sc==='diff'?`<div class="row small"><span class="muted">Тело в каждом платеже</span><b>${money(l.bodyPart)}</b></div>`:''}
-        ${sc==='bullet'?'':`<div class="row small"><span class="muted">Закроется</span><b>${pl.end?fmtDate(pl.end)+' '+pl.end.slice(0,4):'—'} · ${pl.n} плат.</b></div>`}
+        ${sc==='bullet'?'':`<div class="row small"><span class="muted">Закроется</span><b>${pl.end?fmtDate(pl.end)+' '+pl.end.slice(0,4):'—'} · ${pl.n===Infinity?'платёж меньше процентов':pl.n+' плат.'} <button class="tbtn" style="padding:0 0 0 6px" data-act="loanEdit" data-arg="${l.id}">изменить срок</button></b></div>`}
         ${pl.interest||paidInt?`<div class="row small"><span class="muted">Переплата впереди / уже уплачено</span><b><span class="exp">${money(pl.interest)}</span> / ${money(paidInt)}</b></div>`:''}
         ${sc==='annuity'&&l.rate?`<div class="note" style="display:flex;flex-direction:column;gap:6px"><b>Калькулятор досрочного погашения</b><div class="fld"><input inputmode="numeric" data-early="${l.id}" placeholder="Сумма, например 200 000" aria-label="Сумма досрочного погашения"></div><span data-early-out="${l.id}">Введите сумму: посчитаю, на сколько раньше закроете и сколько процентов сэкономите.</span></div>`:''}`,
         more('График','loanSched',l.id)+more('Изменить','loanEdit',l.id)+more('В архив','loanArc',l.id)+(sc==='bullet'?'':more('Досрочно','payLoanEarly',l.id))+`<button class="tbtn" style="color:#fff;background:var(--loan);margin:6px 8px 6px 0;border-radius:4px;padding:8px 16px" data-act="payLoan" data-arg="${l.id}">${sc==='bullet'?'Вернуть':'Оплатить'} ${k(nx.amount)}</button>`)}).join('');
@@ -689,6 +673,7 @@ function saveAdd(){
   if(D.type==='transfer'){o.to=D.to;if(fx){o.toAmount=D.toAmount;o.rate=fxRate(fA.cur,acc(D.to).cur,D.amount,D.toAmount);rememberRate(fA.cur,acc(D.to).cur,o.rate)}if(D.fee)o.fee=D.fee}
   if(ff){o.fcur=D.fcur;o.famount=D.famount;o.frate=fxRate(fA.cur,D.fcur,D.amount,D.famount);rememberRate(fA.cur,D.fcur,o.frate)}
   if(D.type==='loan'){o.loan=D.loan;o.interest=D.interest||0}
+  if(D.editId){const old=S.ops.find(x=>x.id===D.editId);if(old&&old.type===o.type){if(old.dueDate)o.dueDate=old.dueDate;if(old.early&&o.type==='loan')o.early=true}} // к какому сроку и досрочный ли платёж
   let NEWREC=null;
   if(!D.editId&&D.plan&&D.plan.freq&&(o.type==='expense'||o.type==='income')){const x=pdate(o.date);NEWREC={id:uid(),name:o.note||subOf(o.cat)||o.cat,type:o.type,amount:o.amount,cat:o.cat,acc:o.acc,freq:D.plan.freq,day:x.getDate(),wday:(x.getDay()+6)%7+1,month:x.getMonth()+1,time:o.time,auto:!!D.plan.auto,created:o.date};S.recurring.push(NEWREC);o.rec=NEWREC.id}
   if(D.editId){const i=S.ops.findIndex(x=>x.id===D.editId);if(D.rec)o.rec=D.rec;S.ops[i]=o}else S.ops.push(o);
@@ -812,12 +797,12 @@ function drawLoan(){
     if(sc==='bullet') fields=`<div class="two">${numFld('l-bal','Сколько взяли (тело), ₸',v('l-bal'))}${numFld('l-rd','Ставка, % в день',v('l-rd'),'0.3')}</div>
       <div class="two">${dateFld('l-since','Когда взяли',v('l-since')||TODAY_ISO)}${dateFld('l-end','Вернуть до',v('l-end'))}</div>`;
     else if(sc==='equal') fields=`<div class="two">${numFld('l-p','Ежемесячный платёж, ₸ *',v('l-p'))}${numFld('l-d','День платежа',v('l-d')||'5')}</div>
-      <div class="note">Заполните одно из двух: остаток или дату последнего платежа.</div>
-      <div class="two">${numFld('l-bal','Остаток, ₸',v('l-bal'),'не знаю')}${dateFld('l-end','Последний платёж',v('l-end'))}</div>`;
+      <div class="note">Заполните что-то одно: остаток, число платежей или дату последнего платежа.</div>
+      ${numFld('l-bal','Остаток, ₸',v('l-bal'),'не знаю')}<div class="two">${numFld('l-left','Осталось платежей',v('l-left'),'не знаю')}${dateFld('l-end','Или последний платёж',v('l-end'))}</div>`;
     else fields=`<div class="two">${numFld('l-p',sc==='diff'?'Платёж в этом месяце, ₸ *':'Ежемесячный платёж, ₸ *',v('l-p'))}${numFld('l-d','День платежа',v('l-d')||'15')}</div>
       <div class="note"><b>Заполните только то, что знаете.</b> Остальное посчитаю по платежу.</div>
       <div class="two">${numFld('l-bal','Остаток долга, ₸',v('l-bal'),'не знаю')}${numFld('l-r','Ставка, % годовых',v('l-r'),'не знаю')}</div>
-      ${dateFld('l-end','Дата последнего платежа (если знаю)',v('l-end'))}
+      <div class="two">${numFld('l-left','Осталось платежей',v('l-left'),'не знаю')}${dateFld('l-end','Или последний платёж',v('l-end'))}</div>
       ${sc==='annuity'?`<button class="tbtn" style="align-self:flex-start;padding:0" data-act="lorig">${LF.orig?'− Скрыть':'+ Помню, как брал: сумма, срок, дата'}</button>
       ${LF.orig?`<div class="two">${numFld('l-os','Сумма при получении, ₸',v('l-os'))}${numFld('l-ot','Срок, мес.',v('l-ot'))}</div>${dateFld('l-oi','Когда получил',v('l-oi'))}`:''}`:''}`;
   }
@@ -835,7 +820,7 @@ function drawLoan(){
     <p id="serr" class="err" style="padding:0" hidden></p><button class="btn" data-act="saveLoan">Добавить</button></div>`,'Добавить кредит');
 }
 function readExisting(){const o=id=>{const v=val(id);return v===undefined||v===''?undefined:num(v)};
-  return {scheme:LF.scheme,payment:num(val('l-p')),balance:o('l-bal'),rate:o('l-r'),rateDay:o('l-rd'),since:val('l-since')||null,endDate:val('l-end')||null,origSum:o('l-os'),origTerm:o('l-ot'),issueDate:val('l-oi')||null,kind:LF.kind}}
+  return {scheme:LF.scheme,payment:num(val('l-p')),balance:o('l-bal'),rate:o('l-r'),rateDay:o('l-rd'),since:val('l-since')||null,endDate:val('l-end')||null,monthsLeft:o('l-left')||undefined,origSum:o('l-os'),origTerm:o('l-ot'),issueDate:val('l-oi')||null,kind:LF.kind}}
 function readNew(){ // посчитать новый кредит: платёж, переплата
   const sc=LF.scheme,sum=num(val('l-sum'));
   if(sc==='bullet'){const days=num(val('l-days')),rd=num(val('l-rd'));if(!sum||!days)return null;const int=Math.round(sum*rd/100*days);return {sum,days,rate:rd*365,payment:sum+int,interest:int,total:sum+int,end:iso(new Date(new Date(val('l-date')||TODAY_ISO).getTime()+days*864e5))}}
@@ -858,14 +843,15 @@ function loanCalcText(){
 }
 
 // ---- оплата кредита / кредитки ----
-function openLoanPay(id,early){
+function openLoanPay(id,early,u){ // u — конкретный платёж из напоминаний
+  R.payDue=u?u.due:null;
   const l=S.loans.find(x=>x.id===id),bal=loanBalance(l),nx=loanNext(l),sc=schemeOf(l);
   R.early={id,mode:'term'};
   sheet(`<h3>${early?'Досрочное погашение':'Оплата'}: ${esc(l.name)}</h3><span class="small muted">Остаток долга ${money(bal)}${sc==='equal'?'. Рассрочка без процентов.':''}</span>
     ${early?`<span class="small muted">Если вносите досрочно не в день платежа, банк сначала спишет проценты, набежавшие с прошлого платежа. Впишите их, если видите в приложении банка.</span>`:''}
-    <div class="two">${numFld('p-a',early?'Сумма досрочно, ₸':'Сумма, ₸',early?'':nx.amount)}${numFld('p-i','Из них проценты, ₸',early?0:nx.interest)}</div>
+    <div class="two">${numFld('p-a',early?'Сумма досрочно, ₸':'Сумма, ₸',early?'':u?u.amount:nx.amount)}${numFld('p-i','Из них проценты, ₸',early?0:u?u.int:nx.interest)}</div>
     ${early&&sc!=='bullet'?`<div class="fld"><label>Что сделал банк с остатком</label>${segBtns('earlyMode',[['term','Сократил срок'],['payment','Уменьшил платёж']],'term')}</div><div class="note" id="earlyOut">Введите сумму — покажу, как изменится кредит.</div>`:''}
-    ${accSelect('p-acc',l.acc,a=>a.cur==='KZT'&&a.kind!=='deposit','Списать с карты')}
+    ${accSelect('p-acc',u?u.acc:l.acc,a=>a.cur==='KZT'&&a.kind!=='deposit','Списать с карты')}
     <div class="two">${dateFld('p-d','Дата оплаты')}${timeFld('p-t')}</div>
     <p id="serr" class="err" style="padding:0" hidden></p><button class="btn" style="background:var(--loan);color:#fff" data-act="doPayLoan" data-arg="${id}${early?':early':''}">${early?'Внести досрочно':'Оплатить'}</button>`,'Оплата кредита');
 }
@@ -980,17 +966,6 @@ function drawRec(){
 // ---- свои категории ----
 function openCatAdd(type){sheet(`<h3>Новая категория ${type==='income'?'дохода':'расхода'}</h3><div class="fld"><label for="cat-n">Название</label><input id="cat-n" placeholder="${type==='income'?'Фриланс, аренда…':'Ребёнок, машина, обучение…'}"></div><p id="serr" class="err" style="padding:0" hidden></p><button class="btn" data-act="catSave" data-arg="${type}">Добавить</button>`,'Категория')}
 // ---- изменить кредит ----
-function openLoanEdit(id){
-  const l=S.loans.find(x=>x.id===id),sc=schemeOf(l),kaz=a=>a.cur==='KZT'&&a.kind!=='credit'&&a.kind!=='deposit';
-  sheet(`<h3>Изменить: ${esc(l.name)}</h3>
-    <div class="fld"><label for="le-n">Название</label><input id="le-n" value="${esc(l.name)}"></div>
-    ${accSelect('le-acc',l.acc,kaz,'С какой карты платить')}
-    ${sc==='bullet'?`<div class="two">${dateFld('le-end','Вернуть до',l.endDate)}${numFld('le-rd','Ставка, % в день',Math.round(l.rate/365*1000)/1000)}</div>`:
-     `<div class="two">${numFld('le-d','День платежа',l.day)}<div class="fld"><label for="le-t">Время напоминания</label><input id="le-t" type="time" value="${l.time||'10:00'}"></div></div>${sc==='equal'?'':numFld('le-r','Ставка, % годовых',l.rate)}
-      ${sc==='diff'?numFld('le-b','Тело в каждом платеже, ₸',l.bodyPart):numFld('le-p','Ежемесячный платёж, ₸',l.payment)}`}
-    ${numFld('le-bal','Остаток долга по данным банка, ₸',loanBalance(l))}<span class="small muted">Если остаток в приложении банка другой, впишите его: приложение подстроит долг, история платежей не изменится.</span>
-    <div id="leDel"><div class="two"><button class="btn danger" data-act="loanDel1" data-arg="${id}">Удалить</button><button class="btn" data-act="loanSave" data-arg="${id}">Сохранить</button></div></div>`,'Изменить кредит');
-}
 // ---- изменить долг ----
 function openDebtEdit(id){
   const d=S.debts.find(x=>x.id===id);
@@ -1092,12 +1067,7 @@ const ACT={
   noSplit:()=>{readAdd();D.splits=null;drawAdd()}, addSplit:()=>{readAdd();D.splits.push({cat:'Другое',amount:''});drawAdd()},
   sdel:a=>{readAdd();D.splits.splice(+a,1);if(D.splits.length<2){D.cat=D.splits[0]?.cat||D.cat;D.splits=null}drawAdd()},
   dlab:a=>{readAdd();D.labels=D.labels.includes(a)?D.labels.filter(x=>x!==a):[...D.labels,a];drawAdd()},
-  recNow:a=>openRecPay(a+'|'+TODAY_ISO), recPay:a=>openRecPay(a),
-  doRecPay:a=>{const r=S.recurring.find(x=>x.id===a),x=num(val('rp-a'));if(!x)return serr('Введите сумму.');addOp({type:r.type,amount:x,cat:r.cat,acc:val('rp-acc'),note:r.name,rec:r.id,date:val('rp-d')||TODAY_ISO,time:val('rp-t')||nowHM()});closeSheet();render();toast(`Записано: ${r.name} ${money(x)} с «${acc(val('rp-acc'))?.name}»`)},
   recNew:()=>openRec(), recEdit:a=>openRec(a), rfreq:a=>{RF.freq=a;RF.name=val('r-n');RF.amount=val('r-a');drawRec()}, rtype:a=>{RF.type=a;RF.cat=a==='income'?'Зарплата':'Связь';drawRec()},
-  recSave:()=>{const n=val('r-n').trim(),a=num(val('r-a')),d=num(val('r-d'));if(!n)return serr('Введите название.');if(!a)return serr('Введите сумму.');if(freqOf(RF)!=='week'&&!(d>=1&&d<=31))return serr('Число месяца от 1 до 31.');
-    const r={...RF,name:n,amount:a,day:d||1,wday:+(val('r-w')||RF.wday||1),month:+(val('r-m')||RF.month||1),time:val('r-t')||'09:00',cat:val('r-c'),acc:val('r-acc'),auto:$('#r-auto').checked};if(RF.id){S.recurring[S.recurring.findIndex(x=>x.id===RF.id)]=r}else{r.id=uid();r.created=TODAY_ISO;S.recurring.push(r)}save();closeSheet();render();toast(`«${n}»: ${recLabel(r)}`)},
-  recDel:a=>{S.recurring=S.recurring.filter(x=>x.id!==a);save();closeSheet();render();toast('Регулярный платёж удалён')},
   catNew:a=>openCatAdd(a),
   catSave:a=>{const n=val('cat-n').replace(/[<>"&›]/g,'').trim();if(!n)return serr('Введите название.');const list=a==='income'?INC_CATS:EXP_CATS;if(list.includes(n))return serr('Такая категория уже есть.');S.customCats=S.customCats||{expense:[],income:[]};S.customCats[a].push(n);mergeCats();save();if(D&&$('#fullLayer').innerHTML){readAdd();D.cat=n;closeSheet();drawAdd()}else{closeSheet();render()}toast(`Категория «${n}» добавлена`)},
   catDel:a=>{const [t,n]=a.split('|');S.customCats[t]=S.customCats[t].filter(x=>x!==n);const L=t==='income'?INC_CATS:EXP_CATS;L.splice(L.indexOf(n),1);save();render();toast(`Категория «${n}» удалена. Старые операции её сохранят`)},
@@ -1107,9 +1077,6 @@ const ACT={
   loanUnarc:a=>{S.loans.find(x=>x.id===a).archived=false;save();render();toast('Кредит снова в активных')},
   debtArc:a=>{S.debts.find(x=>x.id===a).archived=true;save();render();toast('Долг в архиве')},
   debtUnarc:a=>{S.debts.find(x=>x.id===a).archived=false;save();render();toast('Долг снова в активных')},
-  loanSave:a=>{const l=S.loans.find(x=>x.id===a),sc=schemeOf(l);l.name=val('le-n').trim()||l.name;l.acc=val('le-acc');{const nb=num(val('le-bal'));if(val('le-bal')!==''&&nb!==loanBalance(l))l.adj=(l.adj||0)+(nb-loanBalance(l))}if(val('le-t'))l.time=val('le-t');
-    if(sc==='bullet'){l.endDate=val('le-end')||l.endDate;l.rate=num(val('le-rd'))*365;l.day=+l.endDate.slice(8)}else{l.day=num(val('le-d'))||l.day;if(sc!=='equal')l.rate=num(val('le-r'));if(sc==='diff')l.bodyPart=num(val('le-b'))||l.bodyPart;else l.payment=num(val('le-p'))||l.payment}
-    save();closeSheet();render();toast('Кредит сохранён')},
   loanDel1:a=>confirmDel('leDel','loanDel2',a,'Кредит пропадёт из списка. Уже записанные платежи останутся в операциях.'),
   loanDel2:a=>{S.loans=S.loans.filter(x=>x.id!==a);save();closeSheet();render();toast('Кредит удалён')},
   debtEdit:a=>openDebtEdit(a),
@@ -1169,7 +1136,7 @@ const ACT={
   earlyMode:(a,b)=>{R.early.mode=a;document.querySelectorAll('[data-act="earlyMode"]').forEach(x=>x.setAttribute('aria-pressed',x===b));earlyText()},
   doPayLoan:arg=>{const [a,em]=arg.split(':'),early=em==='early',l=S.loans.find(x=>x.id===a),x=num(val('p-a')),i=num(val('p-i'));if(!x)return serr('Введите сумму.');if(i>x)return serr('Проценты не могут быть больше платежа.');if(x-i>loanBalance(l)+1)return serr(`Тело долга только ${money(loanBalance(l))}. Уменьшите сумму.`);
     let p=null; if(early&&schemeOf(l)!=='bullet'){p=earlyPreview(l,x-i,R.early.mode)}
-    payLoan(a,x,i,val('p-acc'),val('p-d'),early);setLastTime('p-t');
+    payLoan(a,x,i,val('p-acc'),val('p-d'),early,R.payDue);setLastTime('p-t');
     if(p&&!p.closed&&R.early.mode==='payment'){if(schemeOf(l)==='diff')l.bodyPart=p.bodyPart;else l.payment=p.payment;save()}
     closeSheet();render();
     if(loanBalance(l)<=0) return toast(`${l.name} погашен полностью и перенесён в архив`);
@@ -1205,7 +1172,7 @@ document.addEventListener('change',e=>{
   if(t.id==='d-via'){const b=$('#d-viaBox');if(b)b.hidden=!t.checked;return}
   if(t.id==='s-acc'){updSettleConv(S.debts.find(x=>x.id===$('[data-act="doSettle"]').dataset.arg));return}
   if(t.id==='gm-acc'){const g=S.goals.find(x=>x.id===$('[data-act="doGoalMove"]').dataset.arg.split(':')[0]);$('#gm-hint').textContent=goalHint(g,$('[data-act="doGoalMove"]').dataset.arg.endsWith('in'));return}
-  if(t.closest&&t.closest('#loanForm')){$('#l-calc').innerHTML=loanCalcText();return}
+  if(t.closest&&t.closest('#loanForm')){if(t.id==='l-left'&&t.value&&$('#l-end'))$('#l-end').value='';if(t.id==='l-end'&&t.value&&$('#l-left'))$('#l-left').value='';$('#l-calc').innerHTML=loanCalcText();return}
   if(t.id==='restore'&&t.files[0]){const r=new FileReader();r.onload=()=>{try{const n=restoreJSON(String(r.result));R.page='main';R.tab='dash';render();toast(`Восстановлено: ${n} операций`)}catch(e){toast('Не получилось: '+e.message)}};r.readAsText(t.files[0]);return}
   if(t.id==='imp'&&t.files[0]){const r=new FileReader();r.onload=()=>{const res=importBluecoins(String(r.result));if(res.err)return toast(res.err);R.page='main';R.tab='ops';R.rp=defaultRp();R.fl={};R.F=defaultF();render();toast(`Импортировано ${res.ok} операций${res.skip?`, пропущено ${res.skip}`:''}. Проверьте начальные остатки в Настройках`)};r.readAsText(t.files[0]);return}
 });
@@ -1223,7 +1190,7 @@ document.addEventListener('input',e=>{
     if(t.id===c.p+'-x'){const r=fxRate(c.A,c.C,num(t.value),num(val(c.baseId)));if(r){c.r=r;$('#'+c.p+'-r').value=r}return}}
   if(t.classList&&t.classList.contains('bigamt')){const r=$('#calcRes');if(r){const raw=t.value,v=calc(raw),f=acc(D?.acc);r.textContent=/[+\-*/×÷−]/.test(raw.slice(1))&&v?'= '+nf2.format(v):(f&&f.cur!=='KZT'&&v?'≈ '+money(toKZT(v,f)):'')}}
   if(t.id==='q'){R.opQ=t.value;const l=filtered();$('#opsList').innerHTML=grouped(l);$('#opsTot').innerHTML=totalsLine(l);return}
-  if(t.closest&&t.closest('#loanForm')){$('#l-calc').innerHTML=loanCalcText();return}
+  if(t.closest&&t.closest('#loanForm')){if(t.id==='l-left'&&t.value&&$('#l-end'))$('#l-end').value='';if(t.id==='l-end'&&t.value&&$('#l-left'))$('#l-left').value='';$('#l-calc').innerHTML=loanCalcText();return}
   if(t.id==='s-a'){updSettleConv(S.debts.find(x=>x.id===$('[data-act="doSettle"]').dataset.arg));return}
   if(t.id==='gm-a'){const ar=$('[data-act="doGoalMove"]').dataset.arg;$('#gm-hint').textContent=goalHint(S.goals.find(x=>x.id===ar.split(':')[0]),ar.endsWith('in'));return}
   if(t.id==='p-a'||t.id==='p-i'){earlyText()}
