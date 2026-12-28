@@ -140,7 +140,7 @@ function calGrid(act,F){
   const at=d=>by[d]=by[d]||{i:0,o:0,t:0,p:0};
   for(const o of opsNow()){if(ym(o.date)!==R.calM)continue;const x=at(+o.date.slice(8)),v=toKZT(o.amount,acc(o.acc)),f=flowSign(o);if(f>0)x.i+=v;else if(f<0)x.o+=v;else x.t+=v}
   if(R.calM>=curM&&!OPF&&(!F||F.showPlan)){const tmr=iso(new Date(TODAY.getTime()+864e5)),eom=R.calM+'-'+pad(dim);
-    for(const r of S.recurring) for(const d of recDues(r,tmr,eom)) if(ym(d)===R.calM) at(+d.slice(8)).p+=r.amount;
+    for(const r of S.recurring) for(const x of recOcc(r,tmr,eom)) if(ym(x.date)===R.calM&&!recPaid(r,x.due)) at(+x.date.slice(8)).p+=x.amount;
     for(const l of activeLoans()){const x=loanNext(l);if(x.date&&x.date>TODAY_ISO&&ym(x.date)===R.calM)at(+x.date.slice(8)).p+=x.amount}}
   const prevDim=new Date(y,mo-1,0).getDate();
   let cells=['пн','вт','ср','чт','пт','сб','вс'].map(d=>`<div class="h">${d}</div>`).join('');
