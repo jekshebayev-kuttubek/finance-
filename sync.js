@@ -43,7 +43,7 @@ async function syncPush(){
   if(SYNC.busy){SYNC.again=true;return}
   SYNC.busy=true;setSync('saving');
   try{
-    if(!S.savedAt){S.savedAt=Date.now();save(true)}
+    if(!S.savedAt||S.autoNew){S.savedAt=Date.now();delete S.autoNew;save(true)}
     const savedAt=S.savedAt,{data,parts}=syncBuild(),hashes={};
     if(enc.encode(data).length>250000) throw {code:'invalid_argument',message:'слишком много настроек для одного документа'};
     for(const [id,s] of Object.entries(parts)){
@@ -78,6 +78,7 @@ async function syncPull(m){
   const done=runAuto();
   render();setSync('ok');
   if(!hadPin&&S.pin) drawLock();
+  if(S.autoNew) syncSchedule();
   return done;
 }
 
@@ -90,9 +91,11 @@ async function onMeta(snap,first){
     if(m) SYNC.sent=Object.fromEntries(Object.keys(m.hashes||{}).map(id=>[id,null]));
     const local=S.savedAt||0;
     if(!m){ if(local) return syncPush(); return setSync('ok','Пока нечего сохранять: облако начнёт работать после первого изменения.') }
-    if(m.savedAt>local){const d=await syncPull(m);toast(d.length?'Данные загружены из облака. Записано автоматически: '+d.map(r=>r.name).join(', '):'Данные загружены из облака');return}
+    // на устройстве демо-данные, а в облаке настоящие: облако важнее, даже если демо «новее»
+    const cloudReal=!!S.demo&&!/"demo":true/.test(m.data||'');
+    if(m.savedAt>local||cloudReal){const d=await syncPull(m);toast(d.length?'Данные загружены из облака. Записано автоматически: '+d.map(r=>r.name).join(', '):'Данные загружены из облака');return}
     if(local>m.savedAt) return syncPush();
-    SYNC.sent=Object.fromEntries(Object.entries(m.hashes||{}));SYNC.cloudAt=m.savedAt;SYNC.okAt=Date.now();syncKeep();return setSync('ok');
+    SYNC.sent=Object.fromEntries(Object.entries(m.hashes||{}));SYNC.cloudAt=m.savedAt;SYNC.okAt=Date.now();syncKeep();return S.autoNew?syncPush():setSync('ok');
   }
   // изменения с другого устройства
   if(!m||snap.metadata.hasPendingWrites||SYNC.busy) return;
@@ -174,7 +177,7 @@ function backupReminder(){
   const cloud=SYNC.state==='ok'||SYNC.state==='saving';
   return card('Резервная копия',n===null?'ещё ни разу':`${n} дн. назад`,
     `<span>${cloud?'Данные сохраняются в облаке, но раз в месяц стоит скачать копию файлом: так их не потерять ни при каких обстоятельствах.':'Сейчас данные хранятся только в этом браузере. Если очистить браузер, они пропадут. Скачайте копию файлом.'}</span>`,
-    `<button class="tbtn" style="color:#fff;background:var(--primary);margin:6px 8px 6px 0" data-act="backup">Скачать копию</button>${more('Позже','backupLater')}`);
+    `<button class="tbtn" style="color:var(--on-primary);background:var(--primary);margin:6px 8px 6px 0" data-act="backup">Скачать копию</button>${more('Позже','backupLater')}`);
 }
 
 const _dash=dash;

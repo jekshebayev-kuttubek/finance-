@@ -207,8 +207,8 @@ function gapCard(){
   if(!L.length&&!onDay){delete S.autoGap;save(true);return ''}
   return card('Приложение перешло на настоящую дату','',`<span>Раньше «сегодня» было зашито как ${fmtDate(g.from)} ${g.from.slice(0,4)}. Теперь дата берётся с вашего телефона или компьютера.</span>
     ${L.length?`<div class="note" style="display:flex;flex-direction:column;gap:3px"><b>С ${fmtDate(g.from)} по расписанию должны были записаться автоплатежи (${L.length}):</b>${L.slice(0,8).map(x=>`<div class="row"><span>${fmtDate(x.date)} · ${esc(x.name)}</span><b class="${x.type==='income'?'inc':'exp'}">${money(x.amount,x.cur)}</b></div>`).join('')}${L.length>8?`<span>и ещё ${L.length-8}</span>`:''}</div>`:''}
-    ${onDay?`<span class="small muted">На ${fmtDate(g.from)} записано операций: ${onDay}. Если среди них есть те, что были в другие дни, поправьте дату в «Операциях».</span>`:''}`,
-    (L.length?more('Не записывать','gapSkip')+`<button class="tbtn" style="color:#fff;background:var(--primary);margin:6px 8px 6px 0;border-radius:4px;padding:8px 16px" data-act="gapApply">Записать ${L.length}</button>`:more('Понятно','gapSkip')));
+    ${onDay?`<span class="small muted">На ${fmtDate(g.from)} записано операций: ${onDay}. Если среди них есть те, что были в другие дни, поправьте дату в «Транзакциях».</span>`:''}`,
+    (L.length?more('Не записывать','gapSkip')+`<button class="tbtn" style="color:var(--on-primary);background:var(--primary);margin:6px 8px 6px 0;border-radius:4px;padding:8px 16px" data-act="gapApply">Записать ${L.length}</button>`:more('Понятно','gapSkip')));
 }
 
 // ---------- курсы валют ----------
@@ -292,46 +292,30 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='qa-am
 
 // ---------- запуск ----------
 const autoDone=runAuto();
-render();
+// первый показ экрана — в конце sync.js, когда загружено оформление (blue.js)
 if(autoDone.length) toast(`Записано автоматически: ${autoDone.map(r=>r.name).join(', ')}`);
 if(S.pin) drawLock();
 
 // ---------- страница «Категории» ----------
-function catsTabs(){
-  const t=R.catsT||'expense',m=R.catsM||curM;
-  return `<div class="tabsbar" role="tablist">${[['expense','Расходы'],['income','Доходы'],['manage','Настройка']].map(([k2,n])=>`<button role="tab" data-act="catsT" data-arg="${k2}" aria-selected="${t===k2}">${n}</button>`).join('')}</div>
-  ${t==='manage'?'':`<div class="monthbar"><button class="ib" data-act="catsM" data-arg="-1" aria-label="Предыдущий месяц">${ic('left')}</button><b>${mName(m)}</b><button class="ib" data-act="catsM" data-arg="1" aria-label="Следующий месяц" ${m>=curM?'disabled':''}>${ic('right')}</button></div>`}`;
-}
+// Категории: один список, как в Bluecoins — главная категория и её подкатегории
 function catsPage(){
-  if(R.catsT==='manage') return catsManageCard();
-  const t=R.catsT||'expense',m=R.catsM||curM,inc=t==='income',sm=summary(m),pm=summary(prevM(m));
-  const by=inc?sm.inc:sm.exp,pby=inc?pm.inc:pm.exp,sub=inc?sm.incSub:sm.expSub,total=inc?sm.income:sm.expense,ptotal=inc?pm.income:pm.expense;
-  const base=inc?INC_CATS:EXP_CATS,all=[...base,...Object.keys(by).filter(c=>!base.includes(c))];
-  const own=c=>(S.customCats?.[t]||[]).includes(c);
-  const used=all.filter(c=>by[c]>0).sort((a,b)=>by[b]-by[a]),empty=all.filter(c=>!(by[c]>0));
-  const max=used.length?by[used[0]]:1,col=inc?'var(--inc)':'var(--exp)';
-  const d=total-ptotal,dTxt=ptotal?`${d>=0?'+':'−'}${money(Math.abs(d))} к ${MONTHS[+prevM(m).slice(5)-1].toLowerCase()}`:'';
-  const row=c=>{const v=by[c]||0,pv=pby[c]||0,open=R.catOpen===t+'|'+c,lim=!inc&&S.budgets[c];
-    const subs=[...new Set([...subsOf(c),...Object.keys(sub).filter(x=>mainOf(x)===c).map(subOf)])];
-    let h=`<button class="tx" style="align-items:flex-start" data-act="catOpen" data-arg="${esc(t+'|'+c)}" aria-expanded="${open}">${catIcon(c)}<div class="t" style="gap:5px"><div class="row"><b>${esc(c)}${own(c)?' <span class="small muted">своя</span>':''}</b><b class="${v?(inc?'inc':''):'muted'}">${money(v)}</b></div>
-      ${v?`<div class="bar"><i style="width:${Math.max(2,v/max*100)}%;background:${col}"></i></div>`:''}
-      <div class="row small muted"><span>${v&&total?Math.round(v/total*100)+'% от всех':'нет операций'}${subs.length?` · подкат.: ${subs.length}`:''}</span><span>${lim?`лимит ${money(lim)}`:pv?`было ${money(pv)}`:''}</span></div></div></button>`;
-    if(open){
-      const rest=v-subs.reduce((x,s2)=>x+(sub[c+SEP+s2]||0),0);
-      if(subs.length&&rest>0.5) h+=`<div class="tx" style="padding-left:40px">${catIcon(c,true)}<div class="t"><div class="row"><span class="muted">Без подкатегории</span><span>${money(rest)}</span></div></div></div>`;
-      h+=subs.map(s2=>{const key=c+SEP+s2,sv=sub[key]||0;return `<div class="tx" style="padding-left:40px">${catIcon(key,true)}<div class="t"><div class="row"><span>${esc(s2)}</span><span class="${sv?'':'muted'}">${money(sv)}</span></div></div>${subsOf(c).includes(s2)?`<button class="tbtn" style="padding:0 4px;color:var(--exp)" data-act="subDel" data-arg="${esc(c)}|${esc(s2)}" aria-label="Удалить подкатегорию ${esc(s2)}">×</button>`:''}</div>`}).join('');
-      h+=`<div class="card-f" style="flex-wrap:wrap">${more('Операции','catOps',esc(t+'|'+c))}${more('+ подкатегория','subNew',esc(c))}${inc?'':more(lim?'Изменить лимит':'+ лимит','limit',esc(c))}${own(c)?`<button class="tbtn" style="color:var(--exp)" data-act="catDel" data-arg="${t}|${esc(c)}">Удалить категорию</button>`:''}</div>`;
-    }
-    return h};
-  return card(inc?'Доходы за месяц':'Расходы за месяц',dTxt,`<div class="big ${inc?'inc':''}">${money(total)}</div><span class="small muted">${used.length} из ${all.length} категорий с операциями. Нажмите на категорию, чтобы увидеть подкатегории.</span>`)+
-    (used.length?listCard('С операциями','по сумме',used.map(row).join('')):'')+
-    (empty.length?listCard(used.length?'Без операций в этом месяце':'Категории','',empty.map(row).join('')):'')+
-    `<button class="btn" data-act="catNew" data-arg="${t}">+ Категория ${inc?'дохода':'расхода'}</button>`;
+  const own=(t,c)=>(S.customCats?.[t]||[]).includes(c),q=R.catQ||'';
+  const sec=(t,n,L)=>`<div class="sech one"><b>${n}</b><button class="ib rb nb" data-act="catNew" data-arg="${t}" aria-label="Новая категория: ${t==='income'?'доход':'расход'}">${mi('add')}</button></div>`+L.map(c=>{const subs=subsOf(c),key='cat|'+t+c,arg=x=>esc(t+'|'+x);
+    return `<div class="gcard ctc"><div class="cth"><button class="gr" data-act="catMenu" data-arg="${arg(c)}">${catIcon(c,true,t)}<span class="gn"><b>${esc(c)}</b>${own(t,c)?'<small>своя</small>':''}</span></button>${subs.length?`<button class="ib" data-act="blTog" data-arg="${esc(key)}" aria-expanded="${!R.shut[key]}" aria-label="Подкатегории: ${esc(c)}">${mi('expand_more')}</button>`:''}</div>
+      ${R.shut[key]?'':subs.map(x=>`<button class="gr sub" data-act="catMenu" data-arg="${arg(ckey(c,x))}">${catIcon(ckey(c,x),true,t)}<span class="gn">${esc(x)}</span></button>`).join('')}</div>`}).join('');
+  return sec('expense','РАСХОД',EXP_CATS)+sec('income','ДОХОД',INC_CATS);
 }
+function openCatMenu(a){
+  const i=a.indexOf('|'),t=a.slice(0,i),c=a.slice(i+1),sb=subOf(c),lim=t==='expense'&&S.budgets[c],own=!sb&&(S.customCats?.[t]||[]).includes(c);
+  const b=(act,arg,icon,n,cl='')=>`<button class="odb ${cl}" data-act="${act}" data-arg="${esc(arg)}">${mi(icon)}${n}</button>`;
+  sheet(`<div class="odr">${catIcon(c,false,t)}<div><small>${sb?esc(mainOf(c)):t==='income'?'Доход':'Расход'}</small><span>${esc(sb||c)}</span></div></div><hr class="odl">
+    ${b('catOps',a,'search','Показать операции')}${sb?'':b('subNew',c,'add','Добавить подкатегорию')}${t==='expense'?b('limit',c,'shopping_basket',lim?`Изменить лимит: ${money(lim)} в месяц`:'Задать лимит на месяц'):''}
+    ${sb?b('catKill','sub|'+mainOf(c)+'|'+sb,'delete','Удалить подкатегорию','exp'):own?b('catKill','cat|'+a,'delete','Удалить категорию','exp'):''}`,'Категория');
+}
+const openCatKind=()=>sheet(`<h3>Новая категория</h3><button class="odb" data-act="catNew" data-arg="expense">${mi('remove')}Для расходов</button><button class="odb" data-act="catNew" data-arg="income">${mi('add')}Для доходов</button>`,'Новая категория');
 Object.assign(ACT,{
-  catsT:a=>{R.catsT=a;R.catOpen=null;render()},
-  catsM:a=>{const m=R.catsM||curM,n=+a>0?nextM(m):prevM(m);if(n>curM)return;R.catsM=n;render()},
-  catsManage:()=>{R.catsT='manage';go('cats')},
-  catOpen:a=>{R.catOpen=R.catOpen===a?null:a;render()},
-  catOps:a=>{const [t,c]=a.split('|'),m=R.catsM||curM,[y,mo]=m.split('-').map(Number);R.F=defaultF();R.F.preset='custom';R.F.from=m+'-01';R.F.to=iso(new Date(y,mo,0));R.F.cats=[c];R.opQ='';go('main');R.tab='ops';render()}
+  catsManage:()=>go('cats'), catMenu:a=>openCatMenu(a),
+  catOps:a=>{const c=a.slice(a.indexOf('|')+1);R.F={...defaultF(),type:a.split('|')[0],cats:[c]};R.opQ='';closeSheet();R.page='main';R.tab='ops';render();window.scrollTo(0,0)},
+  catKill:a=>{const [w,x,y]=a.split('|');sheet(`<h3>Удалить «${esc(y)}»?</h3><span class="small muted">Операции останутся в истории с этим названием.</span><div class="two"><button class="btn out" data-act="closeSheet">Отмена</button><button class="btn danger" data-act="catKillYes" data-arg="${esc(a)}">Удалить</button></div>`,'Удаление')},
+  catKillYes:a=>{const i=a.indexOf('|');closeSheet();ACT[a.slice(0,i)==='sub'?'subDel':'catDel'](a.slice(i+1))}
 });
